@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block nav %}
+<nav><a href="#verify">{{t('Verify Warranty|پشکنینی گەرەنتی|تحقق من الضمان')}}</a><a href="#gallery">{{t('Vehicle Gallery|پێشانگای ئۆتۆمبێل|معرض السيارات')}}</a><a href="#faq">{{t('FAQs|پرسیارەکان|الأسئلة الشائعة')}}</a></nav>
+{% endblock %}
+{% block body %}
+<main id=verify>
+<div class=studio><img src="/static/1.webp" alt="Porsche 911"><img src="/static/5.webp" alt="Range Rover Sport"></div>
+<div class=copy>
+<small>{{t('Paint protection film|فیلمی پاراستنی بۆیە|فيلم حماية الطلاء')}}</small>
+<h1>{{t('Warranty|پشکنینی|التحقق من')}}<br>{{t('Verification|گەرەنتی|الضمان')}}<em>.</em></h1>
+<p>{{t('Enter your 17-character VIN to verify your ZEBAZ PPF warranty.|ژمارەی شاسیی ١٧ پیتی بنووسە بۆ پشکنینی گەرەنتی ZEBAZ PPF.|أدخل رقم الهيكل المكوّن من 17 خانة للتحقق من ضمان ZEBAZ PPF.')}}</p>
+<form id=lookup>
+<svg viewBox="0 0 24 24"><path d="M2 8V3H7M17 3H22V8M22 16V21H17M7 21H2V16M6 7V17M10 7V17M13 7V17M18 7V17"/></svg>
+<input id=vin aria-label="VIN" placeholder="{{t('Enter VIN|ژمارەی شاسی|رقم الهيكل')}}" maxlength=17 autocomplete=off spellcheck=false required>
+<button>{{t('Verify|بپشکنە|تحقق')}} <span>→</span></button></form>
+<details class=hint><summary>ⓘ &nbsp;{{t('Where can I find my VIN?|ژمارەی شاسی لە کوێیە؟|أين أجد رقم الهيكل؟')}}</summary><p>{{t('Look at the base of the windshield on the driver’s side or on your registration document.|لە خوارەوەی شووشەی پێشەوە لە لای شۆفێر یان لە بەڵگەنامەی تۆمارکردن بگەڕێ.|انظر أسفل الزجاج الأمامي من جهة السائق أو في وثيقة تسجيل السيارة.')}}</p></details>
+</div>
+<div class=bar dir=ltr>
+<a href="#gallery"><i></i>{{t('Scroll to explore|بۆ بینین دابەزە|مرّر للاستكشاف')}}</a>
+<div class=slides><strong>01</strong><progress value=1 max=2></progress>02
+<button aria-label="{{t('Previous|پێشوو|السابق')}}">←</button><button aria-label="{{t('Next|دواتر|التالي')}}">→</button></div></div>
+</main>
+<dialog id=result><button aria-label="{{t('Close|داخستن|إغلاق')}}">×</button><small>ZEBAZ PPF</small><h2></h2><dl></dl></dialog>
+<section id=gallery><small>ZEBAZ PPF</small><h2>{{t('Vehicle Gallery|پێشانگای ئۆتۆمبێل|معرض السيارات')}}</h2><div class=grid id=cars></div></section>
+<section id=faq><small>{{t('Support|پشتیوانی|الدعم')}}</small><h2>{{t('Frequently asked questions|پرسیارە باوەکان|الأسئلة الشائعة')}}</h2>
+{% for q,a in [
+('What is PPF?|PPF چییە؟|ما هو PPF؟','A transparent film applied to painted surfaces to help protect against stone chips and light scratches.|فیلمێکی شەفافە بۆ پاراستنی بۆیە لە بەردی بچووک و خەوشی سووک.|طبقة شفافة تساعد في حماية الطلاء من الحصى والخدوش الخفيفة.'),
+('What does my warranty cover?|گەرەنتییەکەم چی دەگرێتەوە؟|ماذا يشمل الضمان؟','Verify your VIN to see the film, coverage and dates. Refer to your installation paperwork for exclusions.|ژمارەی شاسی بپشکنە بۆ بینینی فیلم و داپۆشین و بەروارەکان. بۆ دەرکراوەکان بەڵگەنامەی دامەزراندن ببینە.|تحقق من رقم الهيكل لعرض الفيلم والتغطية والتواريخ. راجع وثائق التركيب للاستثناءات.'),
+('My VIN was not found. What should I do?|ژمارەی شاسی نەدۆزرایەوە، چی بکەم؟|ماذا أفعل إذا لم يظهر رقم الهيكل؟','Check all 17 characters. If the number is correct, contact your installer with your receipt.|هەموو ١٧ پیتەکە بپشکنە. ئەگەر دروستە، بە پسووڵەکەتەوە پەیوەندی بە دامەزرێنەرەوە بکە.|تأكد من الخانات السبع عشرة ثم تواصل مع مركز التركيب ومعك الإيصال.') ] %}
+<details><summary>{{t(q)}}</summary><p>{{t(a)}}</p></details>{% endfor %}
+</section>
+<footer>© ZEBAZ PPF {{today.year}} <a href="/admin?lang={{lang}}">{{t('Admin|بەڕێوەبەر|الإدارة')}}</a></footer>
+{% endblock %}

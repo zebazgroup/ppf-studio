@@ -1,0 +1,71 @@
+const $ = s => document.querySelector(s)
+const lang = document.documentElement.lang
+const t = s => s.split('|')[['en','ckb','ar'].indexOf(lang)]
+function append(parent, tag, text){
+  const node=document.createElement(tag)
+  node.textContent=text
+  parent.append(node)
+  return node
+}
+document.addEventListener('click', e=>{
+  if(!e.target.closest('.language')) $('.language').open=false
+})
+document.querySelectorAll('[data-confirm]').forEach(form=>{
+  form.onsubmit=()=>confirm(form.dataset.confirm)
+})
+if($('#search')) $('#search').oninput=e=>{
+  document.querySelectorAll('[data-search]').forEach(row=>{
+    row.hidden=!row.dataset.search.toLowerCase().includes(e.target.value.trim().toLowerCase())
+  })
+}
+if($('#lookup')){
+  const observer=new IntersectionObserver(entries=>{
+    entries.forEach(entry=>{if(entry.isIntersecting) entry.target.classList.add('visible')})
+  })
+  document.querySelectorAll('section').forEach(s=>observer.observe(s))
+  document.querySelectorAll('.slides button').forEach(button=>button.onclick=()=>{
+    const next=$('.studio').classList.toggle('second')
+    $('progress').value=next?2:1
+    $('.slides strong').textContent=next?'02':'01'
+  })
+  const failed=t('Unable to load. Try again later.|بارکردن سەرکەوتوو نەبوو. دواتر هەوڵ بدەوە.|تعذر التحميل. حاول لاحقاً.')
+  fetch('/api/gallery').then(r=>r.json()).then(rows=>{
+    if(!rows.length) $('#cars').textContent=t('No public vehicles yet.|هێشتا هیچ ئۆتۆمبێلێک بڵاو نەکراوەتەوە.|لا توجد سيارات منشورة بعد.')
+    for(const row of rows){
+      const card=append($('#cars'),'article','')
+      if(row.has_photo){
+        const img=append(card,'img','')
+        img.alt=row.model
+        img.loading='lazy'
+        img.src='/photo/'+row.photo_id
+      }
+      append(card,'h3',row.model)
+      append(card,'bdi','VIN •••• '+row.last4)
+    }
+  }).catch(()=>$('#cars').textContent=failed)
+  const dialog=$('#result')
+  $('dialog button').onclick=()=>dialog.close()
+  const show=message=>{
+    $('dialog h2').textContent=message
+    dialog.showModal()
+  }
+  $('#lookup').onsubmit=async e=>{
+    e.preventDefault()
+    $('dl').replaceChildren()
+    const vin=$('#vin').value.trim().toUpperCase()
+    if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin))return show(t('Enter 17 letters or digits, excluding I, O and Q.|١٧ پیت یان ژمارە بنووسە بەبێ I و O و Q.|أدخل 17 حرفاً أو رقماً باستثناء I وO وQ.'))
+    $('#lookup button').disabled=true
+    try{
+      const r=await fetch('/api/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vin})})
+      if(r.status===404)return show(t('No warranty found|گەرەنتی نەدۆزرایەوە|لم يتم العثور على ضمان'))
+      if(r.status===429)return show(t('Try again in five minutes|دوای پێنج خولەک هەوڵ بدەوە|حاول بعد خمس دقائق'))
+      if(!r.ok)throw Error()
+      const v=await r.json()
+      for(const [key,label] of Object.entries({model:'Vehicle|ئۆتۆمبێل|السيارة',film:'Film|فیلم|الفيلم',coverage:'Coverage|داپۆشین|التغطية',installed:'Installed|دامەزراندن|التركيب',expires:'Expires|کۆتایی|الانتهاء'})){
+        append($('dl'),'dt',t(label))
+        append($('dl'),'dd',v[key]).dir='auto'
+      }
+      show(v.active?t('Active warranty|گەرەنتی چالاکە|الضمان سارٍ'):t('Inactive warranty|گەرەنتی چالاک نییە|الضمان غير سارٍ'))
+    }catch{show(failed)}finally{$('#lookup button').disabled=false}
+  }
+}

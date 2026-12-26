@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block body %}
+{% set fleet=t('Vehicles|ئۆتۆمبێلەکان|السيارات') %}
+{% set clients=t('Customers|کڕیارەکان|العملاء') %}
+{% set costs=t('Expenses|خەرجییەکان|المصروفات') %}
+{% set save=t('Save|پاشەکەوتکردن|حفظ') %}
+{% macro input(name,label,value='',kind='text') %}
+<label>{{t(label)}}<input required name="{{name}}" value="{{value}}" type="{{kind}}" maxlength=160
+{% if kind=='number' %} min=0 max=9999999999.99 step=0.01{% endif %}
+{% if name=='vin' %} pattern="[a-hj-npr-zA-HJ-NPR-Z0-9]{17}" dir=ltr {% if value %}readonly{% endif %}{% endif %}></label>
+{% endmacro %}
+{% macro contact(r) %}
+{{input('owner','Customer|کڕیار|العميل',r.owner)}}
+{{input('phone','Phone|تەلەفۆن|الهاتف',r.phone,'tel')}}
+{% endmacro %}
+{% macro vehicle(r={}) %}
+<form class=fields action="/admin/save?lang={{lang}}" method=post enctype=multipart/form-data>
+{{csrf()}}
+{% if r %}<input type=hidden name=edit value=1>{% endif %}
+{{input('vin','VIN|ژمارەی شاسی|رقم الهيكل',r.vin)}}
+{{input('model','Make and model|جۆر و مۆدێل|النوع والطراز',r.model)}}
+{{contact(r)}}
+{{input('film','Film|فیلم|الفيلم',r.film)}}
+{{input('coverage','Coverage|داپۆشین|التغطية',r.coverage)}}
+{{input('installed','Installation|دامەزراندن|التركيب',r.installed or today,'date')}}
+{{input('expires','Expiry|کۆتایی|الانتهاء',r.expires,'date')}}
+{{input('price','Price USD|نرخ بە دۆلار|السعر بالدولار',r.price,'number')}}
+<label>{{t('Photo up to 8 MB|وێنە تا ٨ مێگابایت|صورة حتى ٨ ميغابايت')}}<input type=file name=photo accept="image/jpeg,image/png,image/webp"></label>
+<label><input type=checkbox name=published {% if r.published %}checked{% endif %}> {{t('Publish model, masked VIN and photo. Hide plates and faces first.|مۆدێل و شاسیی شاراوە و وێنە بڵاو بکەوە. سەرەتا تابلۆ و ڕووخسار بشارەوە.|انشر الطراز والرقم المخفي والصورة. أخفِ اللوحات والوجوه أولاً.')}}</label>
+<button>{{save}}</button></form>
+{% endmacro %}
+<section class=desk>
+<small>ZEBAZ PPF</small>
+<h2>{{t('Dashboard|پانێڵی بەڕێوەبردن|لوحة التحكم')}}</h2>
+<div class=metrics>
+{% for name,value in [(fleet,rows|length),(t('Revenue|داهات|الإيرادات'),revenue),(costs,cost),(t('Net|قازانج|الصافي'),revenue-cost)] %}
+<article>{{name}}<h3 dir=ltr>{{value if loop.first else '$' + '{:,.2f}'.format(value)}}</h3></article>{% endfor %}
+</div>
+<p>{{t('All time · Includes archived sales|هەموو کاتەکان · فرۆشتنی ئەرشیفکراویش دەگرێتەوە|كل الفترات · يشمل المبيعات المؤرشفة')}}</p>
+<div class=tabs><a href="#fleet">{{fleet}}</a><a href="#customers">{{clients}}</a><a href="#expenses">{{costs}}</a></div>
+<details class=panel><summary>＋ {{t('Register vehicle|تۆمارکردنی ئۆتۆمبێل|تسجيل سيارة')}}</summary>{{vehicle()}}</details>
+<input id=search type=search placeholder="{{t('Search vehicles and customers|گەڕان بۆ ئۆتۆمبێل و کڕیار|بحث عن سيارات وعملاء')}}">
+<h2 id=fleet>{{fleet}}</h2>
+{% for r in rows %}
+<details class=panel data-search="{{r.vin}} {{r.model}} {{r.owner}} {{r.phone}}">
+<summary><b>{{r.model}}</b> · <bdi>{{r.vin}}</bdi> · {{r.owner}} · {{r.expires}} · {{t('Active|چالاک|سارٍ') if r.installed<=today<=r.expires else t('Inactive|ناچالاک|غير سارٍ')}} · {{t('Edit|دەستکاری|تعديل')}}</summary>
+{{vehicle(r)}}
+<form method=post action="/admin/delete?lang={{lang}}" data-confirm="{{t('Remove from lookup and archive sale?|لە گەڕان لایببە و فرۆشتنەکە ئەرشیف بکە؟|إزالة من البحث وأرشفة البيع؟')}}">{{csrf()}}<input type=hidden name=vin value="{{r.vin}}"><button class=outline>{{t('Delete vehicle|سڕینەوەی ئۆتۆمبێل|حذف السيارة')}}</button></form>
+</details>{% endfor %}
+<h2 id=customers>{{clients}}</h2>
+{% for phone,group in rows|groupby('phone',case_sensitive=true) %}
+{% for owner,records in group|groupby('owner',case_sensitive=true) %}
+<details class=panel data-search="{{owner}} {{phone}}"><summary>{{owner}} · <bdi>{{phone}}</bdi> · {{fleet}} ({{records|length}})</summary>
+{{records|map(attribute='model')|join(' · ')}}
+<form class=fields method=post action="/admin/customer?lang={{lang}}">{{csrf()}}
+<input type=hidden name=old_owner value="{{owner}}"><input type=hidden name=old_phone value="{{phone}}">
+{{contact(records[0])}}<button>{{save}}</button></form></details>
+{% endfor %}{% endfor %}
+<h2 id=expenses>{{costs}}</h2>
+<form method=post class=fields action="/admin/expense?lang={{lang}}">{{csrf()}}
+{{input('description','Description|وەسف|الوصف')}}
+{{input('day','Date|بەروار|التاريخ',today,'date')}}
+{{input('amount','Amount USD|بڕ بە دۆلار|المبلغ بالدولار','','number')}}
+<button>{{t('Add expense|زیادکردنی خەرجی|إضافة مصروف')}}</button></form>
+{% for e in expenses %}<article>{{e.day}} · {{e.description}} · <bdi>{{e.amount}} USD</bdi></article>{% endfor %}
+</section>
+{% endblock %}

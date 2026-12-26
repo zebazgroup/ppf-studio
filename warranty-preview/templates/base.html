@@ -1,0 +1,21 @@
+{% macro csrf() %}<input type=hidden name=csrf value="{{session.csrf}}">{% endmacro %}
+<!doctype html>
+<html lang="{{lang}}" dir="{{'ltr' if lang=='en' else 'rtl'}}">
+<head>
+<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>ZEBAZ PPF · {{t('Warranty|گەرەنتی|الضمان')}}</title>
+<link rel=stylesheet href="/static/site.css">
+<script defer src="/static/site.js"></script>
+</head>
+<body>
+<header>
+<a class=logo href="/?lang={{lang}}" dir=ltr aria-label="ZEBAZ"><svg viewBox="0 0 48 32"><path fill="#ff3936" stroke="none" d="M10 2H48L39 10H4ZM9 22H44L38 30H0ZM12 20L23 12H37L26 20Z"/></svg>{% for l in 'ZEBAZ' %}<b>{{l}}</b>{% endfor %}</a>
+{% block nav %}{% endblock %}
+<div class=tools>
+<details class=language>
+<summary><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12H22"/></svg>{{'KU' if lang=='ckb' else lang.upper()}} ﹀</summary>
+<div><a href="?lang=en">English</a><a href="?lang=ckb">کوردی</a><a href="?lang=ar">العربية</a></div></details>
+{% if session.admin %}<form method=post action="/admin/logout?lang={{lang}}">{{csrf()}}<button>{{t('Sign out|چوونەدەرەوە|خروج')}}</button></form>{% endif %}
+</div></header>
+{% block body %}{% endblock %}
+</body></html>
