@@ -1,0 +1,42 @@
+<section id="protection">
+<div class="film-stage">
+<svg viewBox="0 0 900 600" role="img" aria-labelledby="film-title">
+<title id="film-title">{{t('Clear film applied to the hood and doors of a Mercedes-AMG G 63|دانانی فیلمی شەفاف لەسەر کاپۆت و دەرگاکانی Mercedes-AMG G 63|تركيب فيلم شفاف على غطاء المحرك وأبواب Mercedes-AMG G 63')}}</title>
+<defs>
+  <linearGradient id="foil" x2=".2" y2="1">
+    <stop stop-color="#abeaff" stop-opacity=".24"/>
+    <stop offset=".32" stop-color="#fff" stop-opacity=".78"/>
+    <stop offset=".39" stop-color="#a4e3ff" stop-opacity=".22"/>
+    <stop offset=".8" stop-color="#6ddaff" stop-opacity=".32"/>
+    <stop offset="1" stop-color="white" stop-opacity=".6"/>
+  </linearGradient>
+  <linearGradient id="shine">
+    <stop stop-color="white" stop-opacity="0"/>
+    <stop offset=".5" stop-color="#d8f6ff" stop-opacity=".85"/>
+    <stop offset="1" stop-color="white" stop-opacity="0"/>
+  </linearGradient>
+  <path id="hood" d="M176 269 Q184 251 227 244 L275 230 Q300 225 548 227 L566 246 L360 271 Z"/>
+  <path id="panels" d="M457 276 L570 249 L799 248 L802 291 Q738 279 724 340 L712 379 L584 391 Q568 282 508 300 Q482 302 466 356 L454 357Z"/>
+  <clipPath id="paint"><use href="#hood"/><use href="#panels"/></clipPath>
+</defs>
+<image href="/static/g63.webp" width="900" height="600"/>
+<g fill="url(#foil)" stroke="#c5f5ff" stroke-width="1.8">
+  <path id="sheet"/>
+  <g clip-path="url(#paint)">
+    <rect id="seal" y="220" height="180" width="820" x="0"/>
+    <rect id="glint" y="200" height="220" width="130" fill="url(#shine)" stroke="none" transform="skewX(-18)"/>
+  </g>
+</g>
+<g id="guard" transform="translate(581 281)" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M45 0 Q62 12 86 14 V40 Q86 78 45 98 Q4 78 4 40 V14 Q28 12 45 0Z" fill="#071824" fill-opacity=".88" stroke="#aff0ff" stroke-width="4"/>
+  <path id="checkmark" d="M24 47 L39 62 L66 33" stroke="white" fill="none" stroke-width="7" pathLength="1" stroke-dasharray="1"/>
+</g>
+</svg>
+</div>
+<div class="film-copy">
+<small>ZEBAZ PPF</small>
+<h2>{{t('Invisible armor|قەڵغانێکی نەبینراو|درع غير مرئي')}}</h2>
+<p>{{t('A clear film follows the curves of the bodywork, helping protect the paint from light scratches and stone chips.|فیلمێکی شەفاف بە شێوەی جەستەی ئۆتۆمبێلەکە دەنووسێت و یارمەتی پاراستنی بۆیەکە دەدات لە خەوشی سووک و بەردی بچووک.|يتبع الفيلم الشفاف انحناءات الهيكل ويساعد على حماية الطلاء من الخدوش الخفيفة والحصى المتطاير.')}}</p>
+<button type="button" id="replay">↻ &nbsp; {{t('Replay|دووبارە پیشان بدە|إعادة العرض')}}</button>
+</div>
+</section>

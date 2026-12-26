@@ -181,3 +181,21 @@ section h2,#faq summary,#faq p{position:relative}
 .spec time{direction:ltr;display:inline-block}
 @media(max-width:900px){.studio-grid{grid-template-columns:1fr}}
 @media(min-width:901px){.spec h3{min-height:2.7em}}
+
+#protection{display:grid;grid-template-columns:1.5fr 1fr;gap:5vw;align-items:center;background:#0b0d10}
+.film-stage{border-radius:14px;overflow:hidden;direction:ltr}
+.film-stage svg{display:block;width:100%;height:auto;stroke:none}
+#guard{filter:drop-shadow(0 0 10px #60d8ff)}
+#sheet{filter:drop-shadow(0 6px 5px #0006)}
+#replay{border:1px solid #ffffff54;background:transparent}
+#replay:hover{background:#ffffff14}
+@media(max-width:850px){
+  #protection{grid-template-columns:1fr}
+  .film-copy h2{margin:12px 0}
+}
+@media(prefers-reduced-motion:no-preference){
+  .shot.moving img,#cars img.moving{animation:studioPan 4.8s ease-out both}
+  @keyframes studioPan{from{scale:1.105;translate:-1.5% 1%}to{scale:1;translate:0 0}}
+  .studio img:first-child,.studio.second img+img{animation:drive 2s cubic-bezier(.2,.65,.25,1) backwards,approach 4.8s ease-out both}
+  @keyframes approach{from{transform:translateY(-50%) scale(1.065)}to{transform:translateY(-50%) scale(1)}}
+}

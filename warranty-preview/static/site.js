@@ -157,3 +157,56 @@ async function playIntro(layer){
   }
 }
 if($('#intro')) playIntro($('#intro'))
+
+function setupProtection(){
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const stage = $('.film-stage')
+  const sheet = $('#sheet'), seal = $('#seal'), glint = $('#glint')
+  const guard = $('#guard'), check = $('#checkmark')
+  const clamp = value => Math.min(1,Math.max(0,value))
+  const ease = value => (1-Math.cos(Math.PI*clamp(value)))/2
+  let frame, played = false
+  function render(ms){
+    // The far edge settles first. The free edge bends as it meets the hood.
+    const back = 128*(1-ease(ms/2200))
+    const front = back + 10*(1-ease(ms/2200))
+    const curl = 9*Math.sin(Math.PI*clamp(ms/2200))
+    sheet.setAttribute('d',`M176 ${269-front} Q184 ${251-front-curl} 227 ${244-back} L275 ${230-back} Q300 ${225-back+curl} 548 ${227-back} L566 ${246-back} L360 ${271-front} Q260 ${271-front+curl} 176 ${269-front}Z`)
+    sheet.style.opacity = 1-ease((ms-2180)/450)
+    seal.setAttribute('width', 820*ease((ms-1450)/1960))
+    seal.style.opacity = 1-.8*ease((ms-3400)/1000)
+    glint.setAttribute('x', 1030*ease((ms-2850)/1500))
+    const reveal = ease((ms-3710)/540)
+    guard.setAttribute('transform',`translate(626 330) scale(${.65+.35*reveal}) translate(-45 -49)`)
+    guard.style.opacity = reveal
+    check.setAttribute('stroke-dashoffset',1-ease((ms-4130)/610))
+  }
+  function play(){
+    played = true
+    cancelAnimationFrame(frame)
+    const start = performance.now()
+    function tick(now){
+      render(now-start)
+      if(now-start<4800) frame=requestAnimationFrame(tick)
+    }
+    frame=requestAnimationFrame(tick)
+  }
+  render(4800)
+  $('#replay').onclick = play
+  const observer = new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(!entry.isIntersecting || entry.intersectionRatio<.35) continue
+      observer.unobserve(entry.target)
+      if(reduced.matches) continue
+      if(entry.target===stage){
+        if(!played) play()
+      }else entry.target.classList.add('moving')
+    }
+  },{threshold:.35})
+  observer.observe(stage)
+  document.querySelectorAll('.shot').forEach(el=>observer.observe(el))
+  new MutationObserver(()=>{
+    document.querySelectorAll('#cars img:not(.moving)').forEach(el=>observer.observe(el))
+  }).observe($('#cars'),{childList:true})
+}
+if($('#protection')) setupProtection()
