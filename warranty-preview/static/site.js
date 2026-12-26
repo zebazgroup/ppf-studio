@@ -19,10 +19,42 @@ if($('#search')) $('#search').oninput=e=>{
   })
 }
 if($('#lookup')){
-  const observer=new IntersectionObserver(entries=>{
-    entries.forEach(entry=>{if(entry.isIntersecting) entry.target.classList.add('visible')})
-  })
-  document.querySelectorAll('section').forEach(s=>observer.observe(s))
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  function typeText(node){
+    if(reduced.matches || !window.Intl?.Segmenter) return
+    const full = node.textContent
+    const characters = Array.from(new Intl.Segmenter(lang).segment(full), part=>part.segment)
+    // Keep the complete text in flow for line wrapping and screen readers.
+    const original = document.createElement('span')
+    original.append(...node.childNodes)
+    original.className = 'typed-original'
+    node.append(original)
+    const overlay = append(node,'span','')
+    overlay.className = 'typed-copy'
+    overlay.setAttribute('aria-hidden','true')
+    const start = performance.now()
+    const interval = Math.min(52, 1100 / characters.length)
+    function frame(now){
+      const count = 1 + Math.floor(Math.max(0,now-start) / interval)
+      if(reduced.matches || count >= characters.length){
+        overlay.remove()
+        original.replaceWith(...original.childNodes)
+        return
+      }
+      overlay.textContent = characters.slice(0,count).join('')
+      requestAnimationFrame(frame)
+    }
+    frame(start)
+  }
+  const observer = new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting) continue
+      observer.unobserve(target)
+      if(target.matches('section')) target.classList.add('visible')
+      else typeText(target)
+    }
+  }, {rootMargin:'0px 0px -32px'})
+  document.querySelectorAll('section, section h2, #faq summary, #faq p').forEach(node=>observer.observe(node))
   document.querySelectorAll('.slides button').forEach(button=>button.onclick=()=>{
     const next=$('.studio').classList.toggle('second')
     $('progress').value=next?2:1

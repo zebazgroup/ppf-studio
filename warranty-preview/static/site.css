@@ -142,3 +142,10 @@ dialog[open],details[open]>p{animation:rise .35s}
   [dir=rtl] h1{font-size:clamp(44px,13vw,72px)}
   .tools{font-size:13px}
 }
+section h2,#faq summary,#faq p{position:relative}
+#faq summary{padding-inline-end:28px}
+#faq summary:after{position:absolute;inset-inline-end:0;top:0}
+.typed-original{opacity:0}
+.typed-copy{position:absolute;inset:0;pointer-events:none;padding:inherit}
+.typed-copy:after{content:'';display:inline-block;width:2px;height:.85em;background:var(--red);margin-inline:3px -5px;animation:blink .6s steps(2) infinite}
+@keyframes blink{50%{opacity:.15}}
