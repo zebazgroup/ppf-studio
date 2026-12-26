@@ -149,3 +149,14 @@ section h2,#faq summary,#faq p{position:relative}
 .typed-copy{position:absolute;inset:0;pointer-events:none;padding:inherit}
 .typed-copy:after{content:'';display:inline-block;width:2px;height:.85em;background:var(--red);margin-inline:3px -5px;animation:blink .6s steps(2) infinite}
 @keyframes blink{50%{opacity:.15}}
+
+#intro{display:none}
+@media(prefers-reduced-motion:no-preference) and (scripting:enabled){
+  #intro{display:grid;place-items:center;position:fixed;inset:0;z-index:10;background:#060709;animation:introExit .35s 3.4s forwards}
+  #intro svg{width:min(76vw,740px);height:auto;overflow:visible;stroke-linejoin:round;stroke-linecap:round;fill-rule:evenodd;stroke-width:4;filter:drop-shadow(0 0 12px #ff343449)}
+  body:has(#intro) .logo img{visibility:hidden;animation:none}
+  body:has(#intro) :is(.copy>p,#lookup,h1,.studio img){animation-play-state:paused}
+  #intro svg{stroke:#ff4945;fill:transparent}
+  @keyframes introExit{to{opacity:0;visibility:hidden}}
+}
+.logo img.landed{animation:none}

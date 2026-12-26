@@ -101,3 +101,55 @@ if($('#lookup')){
     }catch{show(failed)}finally{$('#lookup button').disabled=false}
   }
 }
+
+// Trace the original artwork, keeping holes and detached strokes with their letter.
+async function playIntro(layer){
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const logo = $('.logo img')
+  const svg = layer.querySelector('svg')
+  const events = new AbortController()
+  function finish(){
+    events.abort()
+    layer.remove()
+    logo.classList.add('landed')
+  }
+  if(!layer.offsetWidth || reduced.matches || location.hash || window.scrollY) return finish()
+  const timeout = setTimeout(finish,3400)
+  for(const event of ['pointerdown','keydown','wheel','scroll','resize']){
+    window.addEventListener(event,finish,{once:true,passive:true,signal:events.signal})
+  }
+  try{
+    const response = await fetch(logo.src,{signal:events.signal})
+    const source = new DOMParser().parseFromString(await response.text(),'image/svg+xml')
+    const contours = source.querySelector('path').getAttribute('d').match(/M[^Z]+Z/g)
+    const groups = [[8,9,10],[0,1,6],[3,4,5],[7],[2]]
+    const drawings = groups.map((indexes,i)=>{
+      const path = document.createElementNS(svg.namespaceURI,'path')
+      path.setAttribute('d',indexes.map(index=>contours[index]).join(' '))
+      path.setAttribute('pathLength','1')
+      path.setAttribute('stroke-dasharray','1')
+      svg.append(path)
+      return path.animate([
+        {strokeDashoffset:'1',opacity:0},
+        {strokeDashoffset:'.92',opacity:1,offset:.12},
+        {strokeDashoffset:'0',fill:'transparent',stroke:'#ff4945',offset:.73},
+        {strokeDashoffset:'0',fill:'#fff',stroke:'transparent'}
+      ],{duration:930,delay:i*210,fill:'both',easing:'ease-in-out'}).finished
+    })
+    await Promise.all(drawings)
+    if(!layer.isConnected) return
+    const rect = svg.getBoundingClientRect()
+    const dest = logo.getBoundingClientRect()
+    const x = dest.x + dest.width/2 - rect.x - rect.width/2
+    const y = dest.y + dest.height/2 - rect.y - rect.height/2
+    const timing = {delay:170,duration:680,easing:'cubic-bezier(.72,0,.2,1)',fill:'forwards'}
+    layer.animate([{backgroundColor:'#060709'},{backgroundColor:'transparent'}],timing)
+    await svg.animate([{transform:'none'},{transform:`translate(${x}px,${y}px) scale(${dest.width/rect.width})`,filter:'none'}],timing).finished
+  }catch{
+    // A skipped intro or unavailable SVG must never block the page.
+  }finally{
+    clearTimeout(timeout)
+    finish()
+  }
+}
+if($('#intro')) playIntro($('#intro'))
