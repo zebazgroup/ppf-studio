@@ -1,4 +1,5 @@
-FROM python:3.12-alpine
+FROM python:3.12-slim
 WORKDIR /app
-COPY index.html .
-CMD ["sh", "-c", "python -m http.server ${PORT:-8080} --bind 0.0.0.0"]
+RUN pip install --no-cache-dir flask 'psycopg[binary]' pillow waitress
+COPY index.html app.py ./
+CMD ["python","app.py"]
