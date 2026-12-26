@@ -112,9 +112,10 @@ async function playIntro(layer){
     layer.remove()
     logo.classList.add('landed')
   }
-  if(!layer.offsetWidth || reduced.matches || location.hash || window.scrollY) return finish()
+  if(reduced.matches) return finish()
+  layer.classList.add("running")
   const timeout = setTimeout(finish,3400)
-  for(const event of ['pointerdown','keydown','wheel','scroll','resize']){
+  for(const event of ['pointerdown','keydown','wheel']){
     window.addEventListener(event,finish,{once:true,passive:true,signal:events.signal})
   }
   try{
@@ -139,6 +140,10 @@ async function playIntro(layer){
     if(!layer.isConnected) return
     const rect = svg.getBoundingClientRect()
     const dest = logo.getBoundingClientRect()
+    if(dest.bottom <= 0){
+      await layer.animate([{opacity:1},{opacity:0}],{delay:170,duration:500,fill:'forwards'}).finished
+      return
+    }
     const x = dest.x + dest.width/2 - rect.x - rect.width/2
     const y = dest.y + dest.height/2 - rect.y - rect.height/2
     const timing = {delay:170,duration:680,easing:'cubic-bezier(.72,0,.2,1)',fill:'forwards'}
