@@ -20,7 +20,7 @@ summary::-webkit-details-marker{display:none}
 .language a{display:block;padding:8px 20px}
 main{position:relative;isolation:isolate;overflow:hidden;min-height:max(660px,calc(100svh - 88px));display:flex;align-items:center;padding:5vw var(--pad) 9vw}
 .studio{position:absolute;inset:0;z-index:-1;direction:ltr}
-.studio img{position:absolute;width:105%;left:14%;top:50%;transform:translateY(-50%);mask-image:linear-gradient(90deg,transparent,#000 32%),linear-gradient(transparent,#000 18%,#000 78%,transparent);mask-composite:intersect;transition:opacity .8s}
+.studio img,.headlight-shield{position:absolute;width:105%;left:14%;top:50%;transform:translateY(-50%);mask-image:linear-gradient(90deg,transparent,#000 32%),linear-gradient(transparent,#000 18%,#000 78%,transparent);mask-composite:intersect;transition:opacity .8s}
 .studio img+img,.second img:first-child{opacity:0}
 .second img+img{opacity:1}
 [dir=rtl] .studio{transform:scaleX(-1)}
@@ -93,7 +93,7 @@ main{display:block;min-height:0;padding:48px var(--pad) min(87vw,610px)}
 h1{font-size:clamp(44px,11.2vw,74px);margin:14px 0}
 [dir=rtl] h1{line-height:1.23}
 .studio{top:auto;bottom:42px;height:min(76vw,540px)}
-.studio img{left:-25%;width:152%;mask-image:linear-gradient(transparent,#000 14%,#000 74%,transparent)}
+.studio img,.headlight-shield{left:-25%;width:152%;mask-image:linear-gradient(transparent,#000 14%,#000 74%,transparent)}
 .bar{bottom:22px}
 .bar a,[dir=rtl] .bar a{font-size:10px;letter-spacing:1px}
 .slides{gap:8px}
@@ -128,9 +128,9 @@ section{padding-block:50px}
 #lookup span{transition:translate .3s}
 #lookup button:hover span{translate:4px}
 [dir=rtl] #lookup button:hover span{translate:-4px}
-.studio img{animation:drive 2s cubic-bezier(.2,.65,.25,1) backwards;transition:opacity .8s,scale 1.5s}
+.studio img,.headlight-shield{animation:drive 2s cubic-bezier(.2,.65,.25,1) backwards;transition:opacity .8s,scale 1.5s}
 @keyframes drive{from{translate:6% 0;filter:brightness(.3)}}
-.studio img:is(:first-child){transform-origin:60% 0}
+.studio img:is(:first-child),.headlight-shield{transform-origin:60% 0}
 .studio.second img:first-child,.studio:not(.second) img+img{scale:1.06}
 dialog[open],details[open]>p{animation:rise .35s}
 .visible article{animation:rise .65s backwards}
@@ -155,7 +155,7 @@ section h2,#faq summary,#faq p{position:relative}
   #intro.running{display:grid;place-items:center;position:fixed;inset:0;z-index:10;background:#060709;animation:introExit .35s 3.4s forwards}
   #intro svg{width:min(76vw,740px);height:auto;overflow:visible;stroke-linejoin:round;stroke-linecap:round;fill-rule:evenodd;stroke-width:4;filter:drop-shadow(0 0 12px #ff343449)}
   body:has(#intro.running) .logo img{visibility:hidden;animation:none}
-  body:has(#intro.running) :is(.copy>p,#lookup,h1,.studio img){animation-play-state:paused}
+  body:has(#intro.running) :is(.copy>p,#lookup,h1,.studio img,.headlight-shield){animation-play-state:paused}
   #intro svg{stroke:#ff4945;fill:transparent}
   @keyframes introExit{to{opacity:0;visibility:hidden}}
 }
@@ -196,6 +196,8 @@ section h2,#faq summary,#faq p{position:relative}
 @media(prefers-reduced-motion:no-preference){
   .shot.moving img,#cars img.moving{animation:studioPan 4.8s ease-out both}
   @keyframes studioPan{from{scale:1.105;translate:-1.5% 1%}to{scale:1;translate:0 0}}
-  .studio img:first-child,.studio.second img+img{animation:drive 2s cubic-bezier(.2,.65,.25,1) backwards,approach 4.8s ease-out both}
+  .studio img:first-child,.headlight-shield,.studio.second img+img{animation:drive 2s cubic-bezier(.2,.65,.25,1) backwards,approach 4.8s ease-out both}
   @keyframes approach{from{transform:translateY(-50%) scale(1.065)}to{transform:translateY(-50%) scale(1)}}
 }
+.headlight-shield{height:auto;pointer-events:none;opacity:.65;mask-image:none;transition:opacity .8s,scale 1.5s}
+.second .headlight-shield{opacity:0;scale:1.06}

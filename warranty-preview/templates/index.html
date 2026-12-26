@@ -5,7 +5,23 @@
 {% block body %}
 <div id="intro" aria-hidden="true"><svg viewBox="0 0 1733 326"></svg></div>
 <main id=verify>
-<div class=studio><img src="/static/1.webp" alt="Porsche 911"><img src="/static/5.webp" alt="Range Rover Sport"></div>
+<div class=studio><img src="/static/1.webp" alt="Porsche 911"><img src="/static/5.webp" alt="Range Rover Sport">
+<svg class="headlight-shield" viewBox="0 0 900 400" aria-hidden="true">
+  <defs>
+    <clipPath id="behind-hood"><path d="M0 0H900V61H542L470 120L443 137L380 140Q319 137 301 164L270 215H0Z"/></clipPath>
+    <filter id="soft-light" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="10" result="halo"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.1" result="edge"/>
+      <feMerge><feMergeNode in="halo"/><feMergeNode in="edge"/></feMerge>
+    </filter>
+  </defs>
+  <g clip-path="url(#behind-hood)">
+    <g transform="translate(281 32) scale(1.36)" filter="url(#soft-light)" stroke="#b7e5ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M45 0 Q62 12 86 14 V40 Q86 78 45 98 Q4 78 4 40 V14 Q28 12 45 0Z" fill="#8ddaff" fill-opacity=".12"/>
+      <path d="M24 47 L39 62 L66 33" stroke-width="5"/>
+    </g>
+  </g>
+</svg></div>
 <div class=copy>
 <small>{{t('Paint protection film|فیلمی پاراستنی بۆیە|فيلم حماية الطلاء')}}</small>
 <h1>{{t('Warranty|پشکنینی|التحقق من')}}<br>{{t('Verification|گەرەنتی|الضمان')}}<em>.</em></h1>
