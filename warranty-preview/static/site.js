@@ -62,7 +62,6 @@ if($('#lookup')){
   })
   const failed=t('Unable to load. Try again later.|بارکردن سەرکەوتوو نەبوو. دواتر هەوڵ بدەوە.|تعذر التحميل. حاول لاحقاً.')
   fetch('/api/gallery').then(r=>r.json()).then(rows=>{
-    if(!rows.length) $('#cars').textContent=t('No public vehicles yet.|هێشتا هیچ ئۆتۆمبێلێک بڵاو نەکراوەتەوە.|لا توجد سيارات منشورة بعد.')
     for(const row of rows){
       const card=append($('#cars'),'article','')
       if(row.has_photo){

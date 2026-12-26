@@ -22,7 +22,7 @@
 <button aria-label="{{t('Previous|پێشوو|السابق')}}">←</button><button aria-label="{{t('Next|دواتر|التالي')}}">→</button></div></div>
 </main>
 <dialog id=result><button aria-label="{{t('Close|داخستن|إغلاق')}}">×</button><small>ZEBAZ PPF</small><h2></h2><dl></dl></dialog>
-<section id=gallery><small>ZEBAZ PPF</small><h2>{{t('Vehicle Gallery|پێشانگای ئۆتۆمبێل|معرض السيارات')}}</h2><div class=grid id=cars></div></section>
+<section id=gallery><small>ZEBAZ PPF</small><h2>{{t('Vehicle Gallery|پێشانگای ئۆتۆمبێل|معرض السيارات')}}</h2><div class=grid id=cars></div>{% include "studio.html" %}</section>
 <section id=faq><small>{{t('Support|پشتیوانی|الدعم')}}</small><h2>{{t('Frequently asked questions|پرسیارە باوەکان|الأسئلة الشائعة')}}</h2>
 {% for q,a in [
 ('What is PPF?|PPF چییە؟|ما هو PPF؟','A transparent film applied to painted surfaces to help protect against stone chips and light scratches.|فیلمێکی شەفافە بۆ پاراستنی بۆیە لە بەردی بچووک و خەوشی سووک.|طبقة شفافة تساعد في حماية الطلاء من الحصى والخدوش الخفيفة.'),

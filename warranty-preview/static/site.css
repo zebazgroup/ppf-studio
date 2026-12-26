@@ -160,3 +160,24 @@ section h2,#faq summary,#faq p{position:relative}
   @keyframes introExit{to{opacity:0;visibility:hidden}}
 }
 .logo img.landed{animation:none}
+
+#cars:not(:empty){margin-bottom:20px}
+.studio-grid{align-items:start;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.sample{padding:0;overflow:hidden}
+.shot{display:block;position:relative;overflow:hidden;cursor:zoom-in}
+.shot img{display:block;width:100%;height:auto;max-height:none;aspect-ratio:3/2;object-fit:cover;transition:transform .75s}
+.shot:hover img{transform:scale(1.055)}
+.shot span{position:absolute;top:14px;inset-inline-start:14px;background:#07090bdd;color:white;border:1px solid var(--line);border-radius:20px;padding:4px 14px;font-size:13px}
+.spec{padding:clamp(16px,2vw,32px)}
+.spec>bdi{color:#acb2b9;font-size:13px;letter-spacing:1px}
+.spec h3{margin:8px 0;font-size:clamp(18px,1.5vw,26px);line-height:1.35}
+.spec p{margin:0 0 20px;font-size:16px}
+.spec details{border-top:1px solid var(--line);padding-top:16px;font-size:14px;color:#bec4ca}
+.spec summary{display:flex;align-items:center;justify-content:space-between;font-weight:600;color:white;font-size:16px}
+.spec summary:after{content:'+';color:#ff574e;font:24px Arial}
+.spec details[open] summary:after{content:'−'}
+.spec dl{display:grid;grid-template-columns:auto 1fr;gap:12px 16px;animation:rise .35s}
+.spec dd{margin:0;text-align:end;color:white}
+.spec time{direction:ltr;display:inline-block}
+@media(max-width:900px){.studio-grid{grid-template-columns:1fr}}
+@media(min-width:901px){.spec h3{min-height:2.7em}}

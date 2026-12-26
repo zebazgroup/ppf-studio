@@ -1,0 +1,28 @@
+<div class="grid studio-grid">
+{% for slug, model, year, color, serial, coverage, installed, expires, duration in [
+('lc300','Toyota Land Cruiser 300 GR Sport',2025,'Pearl white|سپیی سەدەفی|أبيض لؤلؤي','3816','Full body|تەواوی جەستە|الهيكل بالكامل','2025-04-12','2035-04-12',10),
+('m4','BMW M4',2025,'Racing green|سەوزی تۆخ|أخضر داكن','7429','Hood, front bumper and front fenders|کاپۆت، دامەنی پێشەوە و باڵەکانی پێشەوە|غطاء المحرك والصدام والرفارف الأمامية','2025-06-18','2030-06-18',5),
+('g63','Mercedes-AMG G 63',2026,'Graphite grey|ڕەساسیی تۆخ|رمادي غرافيتي','5621','Full body and mirrors|تەواوی جەستە و ئاوێنەکان|الهيكل بالكامل والمرايا','2026-01-24','2033-01-24',7)
+] %}
+<article class=sample>
+<a href="/static/{{slug}}.webp" class=shot target="_blank" rel="noopener">
+<img loading=lazy src="/static/{{slug}}.webp" alt="{{model}} · {{t('Enlarge photo|وێنەکە گەورە بکە|تكبير الصورة')}}" width=1200 height=800>
+<span>{{t('Sample|نموونە|نموذج')}}</span></a>
+<div class=spec>
+<bdi>{{year}} · VIN •••• {{serial}}</bdi>
+<h3><bdi>{{model}}</bdi></h3>
+<p>{{t(color)}} · {{duration}} {{t('years|ساڵ گەرەنتی|سنوات ضمان')}}</p>
+<details>
+<summary>{{t('Warranty details|وردەکاریی گەرەنتی|تفاصيل الضمان')}}</summary>
+<dl>
+<dt>{{t('Film|جۆری فیلم|نوع الفيلم')}}</dt><dd>{{t('Clear gloss PPF|فیلمی شەفافی بریقەدار|فيلم حماية شفاف لامع')}}</dd>
+<dt>{{t('Coverage|داپۆشین|التغطية')}}</dt><dd>{{t(coverage)}}</dd>
+<dt>{{t('Installed|بەرواری دامەزراندن|تاريخ التركيب')}}</dt><dd><time>{{installed}}</time></dd>
+<dt>{{t('Expires|کۆتایی گەرەنتی|انتهاء الضمان')}}</dt><dd><time>{{expires}}</time></dd>
+</dl>
+{{t('Illustrative record only. No valid warranty.|تەنها نموونەیە و گەرەنتیی ڕاستەقینە نییە.|مثال توضيحي فقط، لا يمثل ضماناً فعلياً.')}}
+</details>
+</div>
+</article>
+{% endfor %}
+</div>
