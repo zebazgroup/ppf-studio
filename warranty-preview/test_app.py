@@ -187,6 +187,22 @@ def check_vin_specs(client, token, vin):
         assert partial.json['status'] == 'partial' and partial.json['model'] is None
         result.return_value = {'Results': []}
         assert lookup(vin).json == {'status': 'not_found', 'model': None, 'specifications': []}
+        toyota_vin = 'JTFBU71J8J7000001'
+        catalog = lookup(toyota_vin)
+        assert catalog.status_code == 200 and catalog.json['status'] == 'catalog_match'
+        assert catalog.json['model'] == 'Toyota Land Cruiser 79'
+        assert {item['label']: item['value'] for item in catalog.json['specifications']} == {
+            'Make': 'Toyota', 'Model': 'Land Cruiser 79', 'Series': 'GRJ79',
+            'Body Class': 'Pickup', 'Engine Model': '1GR-FE', 'Displacement (L)': '4.0',
+            'Engine Number of Cylinders': '6', 'Fuel Type - Primary': 'Gasoline',
+            'Data source': 'Toyota parts catalog and Toyota technical guide',
+        }
+        assert lookup('JTFBU72J8J7000001').json['status'] == 'not_found'
+        result.return_value = {'Results': [
+            {'Variable': 'Error Code', 'Value': '6'}, {'Variable': 'Make', 'Value': 'Toyota'},
+            {'Variable': 'Model', 'Value': 'Land Cruiser'}, {'Variable': 'Model Year', 'Value': '2018'},
+        ]}
+        assert lookup(toyota_vin).json['status'] == 'matched'
         result.return_value = {'unexpected': 'body'}
         assert lookup(vin).status_code == 503
         get.side_effect = requests.Timeout('upstream failure with private details')
