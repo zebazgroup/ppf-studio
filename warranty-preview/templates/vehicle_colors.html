@@ -1,0 +1,13 @@
+<datalist id=vehicle-colors>
+{% for color in [
+  'White|سپی|أبيض', 'Pearl white|سپی سەدەفی|أبيض لؤلؤي', 'Ivory|شیری|عاجي',
+  'Black|ڕەش|أسود', 'Matte black|ڕەشی مات|أسود مطفي', 'Gray|خۆڵەمێشی|رمادي',
+  'Charcoal|ڕەساسیی تۆخ|رمادي فحمي', 'Silver|زیوی|فضي', 'Beige|بێژ|بيج',
+  'Sand|لمی|رملي', 'Brown|قاوەیی|بني', 'Bronze|برۆنزی|برونزي',
+  'Gold|زێڕینی|ذهبي', 'Red|سوور|أحمر', 'Burgundy|سووری تۆخ|عنابي',
+  'Orange|پرتەقاڵی|برتقالي', 'Yellow|زەرد|أصفر', 'Blue|شین|أزرق',
+  'Light blue|شینی کاڵ|أزرق فاتح', 'Navy blue|شینی تۆخ|أزرق داكن',
+  'Turquoise|فیرووزەیی|فيروزي', 'Green|سەوز|أخضر', 'Olive green|سەوزی زەیتوونی|أخضر زيتوني',
+  'Purple|مۆر|بنفسجي', 'Pink|پەمەیی|وردي', 'Two-tone|دوو ڕەنگ|ثنائي اللون'
+] %}<option value="{{t(color)}}"></option>{% endfor %}
+</datalist>
