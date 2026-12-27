@@ -3,7 +3,12 @@ import base64
 import io
 import logging
 import os
+import smtplib
+import ssl
 import time
+from email.headerregistry import Address
+from email.message import EmailMessage
+from email.utils import formatdate
 from pathlib import Path
 
 import arabic_reshaper
@@ -16,14 +21,26 @@ from warranty_terms import customer_details
 
 pdfmetrics.registerFont(TTFont('Vazir', str(Path(__file__).with_name('Vazirmatn.ttf'))))
 FILENAME = 'ZEBAZ-Warranty.pdf'
+EMAIL_SUBJECT = 'ZEBAZ PPF | Warranty'
+EMAIL_BODY = {
+    'en': 'Your warranty certificate is attached.',
+    'ckb': 'بڕوانامەی گەرەنتییەکەت هاوپێچ کراوە.',
+    'ar': 'شهادة الضمان مرفقة.',
+}
+PRIVATE_EMAIL_SETTINGS = ('PRIVATE_EMAIL_USER', 'PRIVATE_EMAIL_APP_PASSWORD')
 SETTINGS = {
     'email': ('RESEND_API_KEY', 'WARRANTY_FROM'),
     'whatsapp': ('WA_TOKEN', 'WA_PHONE_ID', 'WA_TEMPLATE', 'WA_LANGUAGE'),
 }
 
 
+def private_email_configured():
+    return all(os.getenv(key, '').strip() for key in PRIVATE_EMAIL_SETTINGS)
+
+
 def configured(channel):
-    return all(os.getenv(key, '').strip() for key in SETTINGS[channel])
+    return (channel == 'email' and private_email_configured()) or all(
+        os.getenv(key, '').strip() for key in SETTINGS[channel])
 
 
 def certificate(row):
@@ -93,16 +110,36 @@ def certificate(row):
     return output.getvalue()
 
 
+def submit_private_email(row, pdf):
+    sender = Address(display_name='ZEBAZ PPF', addr_spec=os.environ['PRIVATE_EMAIL_USER'].strip())
+    message = EmailMessage()
+    message['From'] = sender
+    message['To'] = Address(addr_spec=row['email'])
+    message['Subject'] = EMAIL_SUBJECT
+    message['Date'] = formatdate(usegmt=True)
+    message['Message-ID'] = f"<{row['delivery_key']}@{sender.domain}>"
+    message.set_content(EMAIL_BODY[row['pdf_lang']])
+    message.add_attachment(pdf, maintype='application', subtype='pdf', filename=FILENAME)
+
+    smtp = smtplib.SMTP_SSL('mail.privateemail.com', 465, timeout=15,
+                            context=ssl.create_default_context())
+    try:
+        smtp.login(sender.addr_spec, os.environ['PRIVATE_EMAIL_APP_PASSWORD'].strip())
+        return not smtp.send_message(message)
+    finally:
+        # Delivery is decided by the DATA response, independent of connection teardown.
+        smtp.close()
+
+
 def submit(channel, row, pdf):
     if channel == 'email':
+        if private_email_configured():
+            return submit_private_email(row, pdf)
         response = requests.post('https://api.resend.com/emails', timeout=15,
             headers={'Authorization': 'Bearer '+os.environ['RESEND_API_KEY'],
                      'Idempotency-Key': row['delivery_key']},
             json={'from': os.environ['WARRANTY_FROM'], 'to': [row['email']],
-                  'subject': 'ZEBAZ PPF | Warranty',
-                  'text': {'en':'Your warranty certificate is attached.',
-                           'ckb':'بڕوانامەی گەرەنتییەکەت هاوپێچ کراوە.',
-                           'ar':'شهادة الضمان مرفقة.'}[row['pdf_lang']],
+                  'subject': EMAIL_SUBJECT, 'text': EMAIL_BODY[row['pdf_lang']],
                   'attachments':[{'filename':FILENAME,'content':base64.b64encode(pdf).decode()}]})
         response.raise_for_status()
         return bool(response.json()['id'])

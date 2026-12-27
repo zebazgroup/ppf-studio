@@ -11,6 +11,7 @@ import app
 
 
 def test_workflow():
+    check_private_email_delivery()
     url = os.environ['TEST_DATABASE_URL']
     schema = 'test_' + secrets.token_hex(8)
     with psycopg.connect(url, autocommit=True) as connection:
@@ -148,6 +149,36 @@ def workflow():
     assert events.count('certificate_download') == 3
     assert events.count('email_queued') == events.count('whatsapp_queued') == 4
     assert events[-3:] == ['customer_updated', 'expense_recorded', 'vehicle_archived']
+
+
+def check_private_email_delivery():
+    import delivery
+
+    sender = 'manager@example.com'
+    recipient = 'customer@example.net'
+    row = {'delivery_key': 'warranty-test', 'email': recipient, 'pdf_lang': 'en'}
+    pdf = b'%PDF-1.4 test certificate'
+    with patch.dict(os.environ, PRIVATE_EMAIL_USER=sender,
+                    PRIVATE_EMAIL_APP_PASSWORD='test-only'):
+        assert delivery.configured('email')
+        with patch('delivery.smtplib.SMTP_SSL') as smtp_ssl, patch('delivery.requests.post') as post:
+            smtp = smtp_ssl.return_value
+            smtp.send_message.return_value = {}
+            assert delivery.submit('email', row, pdf)
+            assert smtp_ssl.call_args.args == ('mail.privateemail.com', 465)
+            assert smtp_ssl.call_args.kwargs['context'].check_hostname
+            smtp.login.assert_called_once_with(sender, 'test-only')
+            message, = smtp.send_message.call_args.args
+            assert message['From'].addresses[0].addr_spec == sender
+            assert message['To'].addresses[0].addr_spec == recipient
+            assert message['Message-ID'] == '<warranty-test@example.com>'
+            assert 'Your warranty certificate is attached.' in message.get_body().get_content()
+            attachment, = message.iter_attachments()
+            assert attachment.get_filename() == 'ZEBAZ-Warranty.pdf'
+            assert attachment.get_content_type() == 'application/pdf'
+            assert attachment.get_payload(decode=True) == pdf
+            smtp.close.assert_called_once()
+            post.assert_not_called()
 
 
 def check_vin_specs(client, token, vin):
