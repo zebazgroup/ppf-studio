@@ -1,4 +1,4 @@
-"""Decode vehicle specifications with NHTSA vPIC."""
+"""Decode vehicle specifications from vPIC or a verified catalog pattern."""
 
 import requests
 
@@ -9,6 +9,21 @@ METADATA = {
     'Suggested VIN', 'Vehicle Descriptor', 'VIN',
 }
 UNAVAILABLE = {'n/a', 'not applicable', 'not available', 'not reported'}
+CATALOG_PATTERNS = {
+    # VIN prefix: https://toyota-epc.aftermarketcatalog.com/vehicle/GR/781370/info
+    # GRJ79 engine: https://toyotamanuals.com.au/docs/landcruiser-70-series-body-builders-guide-jan-07-current/#page=12
+    'JTFBU71J': {
+        'Make': 'Toyota',
+        'Model': 'Land Cruiser 79',
+        'Series': 'GRJ79',
+        'Body Class': 'Pickup',
+        'Engine Model': '1GR-FE',
+        'Displacement (L)': '4.0',
+        'Engine Number of Cylinders': '6',
+        'Fuel Type - Primary': 'Gasoline',
+        'Data source': 'Toyota parts catalog and Toyota technical guide',
+    },
+}
 
 
 def decode(vin):
@@ -42,6 +57,13 @@ def decode(vin):
     make, model = specifications.get('Make'), specifications.get('Model')
     # Code 6 is expected for the deliberately incomplete VIN pattern.
     matched = bool(make and model and codes and codes <= {'0', '6'})
+    catalog = CATALOG_PATTERNS.get(vin[:8])
+    if not matched and catalog:
+        return {
+            'status': 'catalog_match',
+            'model': f"{catalog['Make']} {catalog['Model']}",
+            'specifications': [{'label': label, 'value': value} for label, value in catalog.items()],
+        }
     return {
         'status': 'matched' if matched else 'partial' if specifications else 'not_found',
         'model': f'{make} {model}' if matched else None,

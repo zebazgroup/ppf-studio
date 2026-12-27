@@ -254,9 +254,11 @@ function setupVinSpecs(form) {
   const retry = panel.querySelector('[data-vin-retry]')
   const details = panel.querySelector('details')
   const specs = details.querySelector('dl')
+  const vpicSource = details.querySelector('[data-vpic-source]')
   const messages = {
     loading: t('Looking up vehicle specifications…|تایبەتمەندییەکانی ئۆتۆمبێل دەدۆزرێنەوە…|جارٍ البحث عن مواصفات السيارة…'),
     matched: t('Vehicle specifications found. Check the make and model before saving.|زانیارییەکانی ئۆتۆمبێل دۆزرانەوە. پێش پاشەکەوتکردن مارکە و مۆدێل بپشکنە.|تم العثور على المواصفات. راجع الشركة والطراز قبل الحفظ.'),
+    catalog_match: t('Specifications found by VIN prefix in the parts catalog. Confirm the model before saving.|بە پێی سەرەتای VIN زانیاری لە کاتەلۆگی پارچەکان دۆزرایەوە. پێش پاشەکەوتکردن مۆدێل پشتڕاست بکەرەوە.|تم العثور على مواصفات في كتالوج القطع حسب بداية رقم الهيكل. تأكد من الطراز قبل الحفظ.'),
     partial: t('Only some specifications were found. Enter the make and model manually.|هەندێک زانیاری دۆزرایەوە. مارکە و مۆدێل بە دەست بنووسە.|توفرت بعض المواصفات فقط. أدخل الشركة والطراز يدويًا.'),
     not_found: t('No specifications found. Enter the make and model manually.|زانیاری نەدۆزرایەوە. مارکە و مۆدێل بە دەست بنووسە.|لم يتم العثور على مواصفات. أدخل الشركة والطراز يدويًا.'),
     unavailable: t('Lookup is unavailable. Try again or enter the make and model manually.|گەڕان بەردەست نییە. دووبارە هەوڵ بدەوە یان مارکە و مۆدێل بە دەست بنووسە.|البحث غير متاح. أعد المحاولة أو أدخل الشركة والطراز يدويًا.'),
@@ -308,6 +310,8 @@ function setupVinSpecs(form) {
         append(specs,'dd',value).dir = 'auto'
       }
       details.hidden = !specs.childElementCount
+      details.open = !details.hidden
+      vpicSource.hidden = result.status === 'catalog_match'
       status.textContent = messages[result.status]
     } catch {
       if (current.signal.aborted || readVin() !== vin) return

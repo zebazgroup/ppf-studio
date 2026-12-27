@@ -46,7 +46,7 @@
   <details {% if not r %}hidden{% endif %}>
     <summary>{{t('Vehicle specifications|تایبەتمەندییەکانی ئۆتۆمبێل|مواصفات السيارة')}}</summary>
     <dl>{% if r %}{% for spec in r.specifications %}<dt dir=auto>{{spec.label}}</dt><dd dir=auto>{{spec.value}}</dd>{% endfor %}{% endif %}</dl>
-    <small>{{t('Source|سەرچاوە|المصدر')}}: NHTSA vPIC</small>
+    <small data-vpic-source {% if r and 'Data source' in r.specifications|map(attribute='label') %}hidden{% endif %}>{{t('Source|سەرچاوە|المصدر')}}: NHTSA vPIC</small>
   </details>
 </div>
 {% endif %}
