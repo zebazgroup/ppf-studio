@@ -25,6 +25,17 @@ def test_workflow():
 def workflow():
     app.init()
     client = app.app.test_client()
+    health = client.get('/healthz')
+    assert health.status_code == 200 and health.json == {'status': 'ok'}
+    assert health.headers['Cache-Control'] == 'no-store'
+    with patch('app.db', side_effect=psycopg.OperationalError('private details')):
+        unhealthy = client.get('/healthz')
+        assert unhealthy.status_code == 503 and unhealthy.json == {'status': 'unavailable'}
+    canonical = client.get('/?lang=ar&next=%2F', base_url='https://www.zebazppf.com')
+    assert canonical.status_code == 308
+    assert canonical.location == 'https://zebazppf.com/?lang=ar&next=%2F'
+    assert client.get('/?lang=ar', base_url='https://zebazppf.com').status_code == 200
+
     def post(path, **data):
         return client.post('/admin'+path,data=dict(csrf=token,**data)).status_code
 
@@ -98,6 +109,14 @@ def workflow():
     for _ in range(40):
         response=verify()
     assert response.status_code==429
+    with app.db() as connection:
+        rows = connection.execute('SELECT event FROM admin_audit ORDER BY id').fetchall()
+    events = [row['event'] for row in rows]
+    assert events[0] == 'sign_in' and events.count('sign_in') == 1
+    assert events.count('vehicle_saved') == 6
+    assert events.count('certificate_download') == 3
+    assert events.count('email_queued') == events.count('whatsapp_queued') == 4
+    assert events[-3:] == ['customer_updated', 'expense_recorded', 'vehicle_archived']
 
 
 if __name__=='__main__':

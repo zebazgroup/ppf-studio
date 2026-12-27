@@ -4,10 +4,10 @@ import io
 import os
 import re
 import secrets
+import threading
 from decimal import Decimal
 
 import delivery
-import threading
 from email_validator import validate_email, EmailNotValidError
 import psycopg
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session
@@ -16,7 +16,8 @@ from psycopg.rows import dict_row
 from werkzeug.security import check_password_hash
 
 app = Flask(__name__)
-app.secret_key = os.environ.get('SESSION_SECRET') or os.urandom(32)
+session_secret = os.environ.get('SESSION_SECRET')
+app.secret_key = session_secret or os.urandom(32)
 app.config.update(MAX_CONTENT_LENGTH=8*1024*1024, SESSION_COOKIE_SECURE=True,
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                   PERMANENT_SESSION_LIFETIME=datetime.timedelta(minutes=30))
@@ -51,7 +52,15 @@ def init():
             ADD COLUMN IF NOT EXISTS wa_state text NOT NULL DEFAULT '';
         CREATE TABLE IF NOT EXISTS request_counts(
             client text PRIMARY KEY, started timestamptz NOT NULL, hits integer NOT NULL);
+        CREATE TABLE IF NOT EXISTS admin_audit(
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            occurred_at timestamptz NOT NULL DEFAULT now(),
+            event text NOT NULL);
         """)
+
+
+def audit(connection, event):
+    connection.execute('INSERT INTO admin_audit(event) VALUES (%s)', (event,))
 
 
 @app.after_request
@@ -91,6 +100,17 @@ def locale():
 @app.get('/')
 def home():
     return render_template('index.html')
+
+
+@app.get('/healthz')
+def health():
+    try:
+        with db() as c:
+            c.execute('SELECT 1')
+    except psycopg.Error as error:
+        app.logger.warning('Database readiness check failed (%s)', type(error).__name__)
+        return jsonify(status='unavailable'), 503
+    return jsonify(status='ok')
 
 
 @app.get('/api/gallery')
@@ -140,6 +160,9 @@ def verify():
 
 @app.before_request
 def protect():
+    if request.host.split(':', 1)[0].lower() == 'www.zebazppf.com':
+        path = request.full_path if request.query_string else request.path
+        return redirect('https://zebazppf.com' + path, 308)
     if request.path.startswith('/admin') and request.method == 'POST':
         if request.path != '/admin' and not session.get('admin'):
             abort(401)
@@ -159,7 +182,10 @@ def admin():
         limit(10)
         password = os.environ.get('ADMIN_PASSWORD_HASH','')
         if not password or not check_password_hash(password,request.form.get('password','')):
+            app.logger.warning('Admin sign-in failed')
             abort(403)
+        with db() as c:
+            audit(c, 'sign_in')
         session.clear()
         session.update(admin=True, csrf=secrets.token_hex(32))
         session.permanent = True
@@ -202,9 +228,11 @@ def download():
     with db() as c:
         row = c.execute("""SELECT vin,model,film,coverage,installed,expires,pdf_lang
             FROM vehicles WHERE vin=%s AND NOT archived""",(field('vin'),)).fetchone()
-    if not row:
-        abort(404)
-    return send_file(io.BytesIO(delivery.certificate(row)), mimetype='application/pdf',
+        if not row:
+            abort(404)
+        pdf = delivery.certificate(row)
+        audit(c, 'certificate_download')
+    return send_file(io.BytesIO(pdf), mimetype='application/pdf',
                      as_attachment=True, download_name=delivery.FILENAME)
 
 
@@ -272,6 +300,11 @@ def save():
             abort(409)
         c.execute("""UPDATE vehicles SET email=%s, whatsapp=%s, pdf_lang=%s,
             delivery_key=%s,email_state=%s,wa_state=%s WHERE vin=%s""", destinations+(vin,))
+        audit(c, 'vehicle_saved')
+        if destinations[4]:
+            audit(c, 'email_queued')
+        if destinations[5]:
+            audit(c, 'whatsapp_queued')
     session["saved"] = vin
     return back("#saved")
 
@@ -279,15 +312,18 @@ def save():
 @app.post('/admin/delete')
 def delete():
     with db() as c:
-        c.execute('UPDATE vehicles SET archived=true,published=false WHERE vin=%s',(field('vin'),))
+        if c.execute('UPDATE vehicles SET archived=true,published=false WHERE vin=%s AND NOT archived',
+                     (field('vin'),)).rowcount:
+            audit(c, 'vehicle_archived')
     return back()
 
 
 @app.post('/admin/customer')
 def customer():
     with db() as c:
-        c.execute('UPDATE vehicles SET owner=%s,phone=%s WHERE owner=%s AND phone=%s AND NOT archived',
-                  (field('owner'),field('phone'),field('old_owner'),field('old_phone')))
+        if c.execute('UPDATE vehicles SET owner=%s,phone=%s WHERE owner=%s AND phone=%s AND NOT archived',
+                     (field('owner'),field('phone'),field('old_owner'),field('old_phone'))).rowcount:
+            audit(c, 'customer_updated')
     return back()
 
 
@@ -296,6 +332,7 @@ def expense():
     with db() as c:
         c.execute('INSERT INTO expenses(description,amount,day) VALUES(%s,%s,%s)',
                   (field('description'),money('amount'),date('day')))
+        audit(c, 'expense_recorded')
     return back()
 
 
@@ -321,6 +358,8 @@ def error(e):
 
 if __name__=='__main__':
     from waitress import serve
+    if os.getenv('RAILWAY_ENVIRONMENT_NAME') == 'production' and not session_secret:
+        raise RuntimeError('Set SESSION_SECRET in Railway before starting production')
     init()
     if any(delivery.configured(ch) for ch in delivery.SETTINGS):
         threading.Thread(target=delivery.run,args=(db,),daemon=True).start()
