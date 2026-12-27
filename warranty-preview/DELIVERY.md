@@ -2,6 +2,13 @@
 
 Set secrets in the Railway production **zebaz-ppf-warranty** service under Variables. Never store values in the repository. Each channel is independent. Apply changes and let the service restart.
 
+## Production setup
+
+- Set a randomly generated, persistent `SESSION_SECRET` alongside `ADMIN_PASSWORD_HASH` and `DATABASE_URL` before deployment. Keep it private and stable across deploys to preserve sessions and gallery image URLs.
+- Run `python test_app.py` with `TEST_DATABASE_URL` pointing to a disposable PostgreSQL database. GitHub Actions runs this test and builds the image. Enable Railway **Wait for CI** and require the **Warranty tests and image build** check on `zebaz-ppf-warranty`.
+- Set the Railway deploy healthcheck to `/healthz`. Monitor it separately for ongoing availability. Enable PostgreSQL backups and verify a restore in a separate database.
+- Admin sign-ins, certificate downloads, saved warranties, queued sends, archives, customer edits and expenses are recorded as event names and timestamps in `admin_audit`. The existing shared login cannot distinguish individual admins.
+
 ## Email
 Verify a sender domain in Resend. Set `RESEND_API_KEY` to a sending key and `WARRANTY_FROM` to the verified sender address.
 
