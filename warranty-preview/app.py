@@ -6,6 +6,9 @@ import re
 import secrets
 from decimal import Decimal
 
+import delivery
+import threading
+from email_validator import validate_email, EmailNotValidError
 import psycopg
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session
 from PIL import Image, ImageOps
@@ -38,6 +41,14 @@ def init():
             day date NOT NULL DEFAULT CURRENT_DATE);
         ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS published boolean NOT NULL DEFAULT false;
         ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+        ALTER TABLE vehicles
+            ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '',
+            ADD COLUMN IF NOT EXISTS whatsapp text NOT NULL DEFAULT '',
+            ADD COLUMN IF NOT EXISTS pdf_lang text NOT NULL DEFAULT 'ckb',
+            ADD COLUMN IF NOT EXISTS claimed_at timestamptz,
+            ADD COLUMN IF NOT EXISTS delivery_key text NOT NULL DEFAULT '',
+            ADD COLUMN IF NOT EXISTS email_state text NOT NULL DEFAULT '',
+            ADD COLUMN IF NOT EXISTS wa_state text NOT NULL DEFAULT '';
         CREATE TABLE IF NOT EXISTS request_counts(
             client text PRIMARY KEY, started timestamptz NOT NULL, hits integer NOT NULL);
         """)
@@ -136,9 +147,9 @@ def protect():
             abort(403)
 
 
-def back():
+def back(anchor=""):
     lang = request.args.get('lang')
-    return redirect('/admin?lang=' + (lang if lang in ('ckb','ar') else 'en'), 303)
+    return redirect('/admin?lang=' + (lang if lang in ('ckb','ar') else 'en')+anchor, 303)
 
 
 @app.route('/admin', methods=['GET','POST'])
@@ -156,11 +167,12 @@ def admin():
     if not session.get('admin'):
         return render_template('login.html')
     with db() as c:
-        rows = c.execute("""SELECT vin,owner,phone,model,film,coverage,installed,expires,price,published,
+        rows = c.execute("""SELECT vin,owner,phone,email,whatsapp,email_state,wa_state,pdf_lang,model,film,coverage,installed,expires,price,published,
             photo IS NOT NULL AS has_photo FROM vehicles WHERE NOT archived ORDER BY installed DESC""").fetchall()
         expenses = c.execute('SELECT * FROM expenses ORDER BY day DESC,id DESC').fetchall()
         revenue = c.execute('SELECT coalesce(sum(price),0) AS total FROM vehicles').fetchone()['total']
-    return render_template('admin.html', rows=rows, expenses=expenses, revenue=revenue,
+    return render_template('admin.html', rows=rows, expenses=expenses, revenue=revenue, configured=delivery.configured,
+                           saved=session.pop("saved",None),
                            cost=sum(e['amount'] for e in expenses))
 
 
@@ -185,6 +197,43 @@ def date(name):
         abort(400)
 
 
+@app.post('/admin/certificate')
+def download():
+    with db() as c:
+        row = c.execute("""SELECT vin,model,film,coverage,installed,expires,pdf_lang
+            FROM vehicles WHERE vin=%s AND NOT archived""",(field('vin'),)).fetchone()
+    if not row:
+        abort(404)
+    return send_file(io.BytesIO(delivery.certificate(row)), mimetype='application/pdf',
+                     as_attachment=True, download_name=delivery.FILENAME)
+
+
+def delivery_fields():
+    email = request.form.get('email','').strip()
+    if email:
+        try:
+            email = validate_email(email,check_deliverability=False,allow_smtputf8=False).normalized
+        except EmailNotValidError:
+            abort(400)
+    wa = re.sub(r'[ ()-]','',request.form.get('whatsapp','').strip())
+    if re.fullmatch(r'07[0-9]{9}',wa):
+        wa = '964'+wa[1:]
+    wa = wa.removeprefix('+')
+    if wa and not re.fullmatch('[1-9][0-9]{7,14}',wa):
+        abort(400)
+    lang = request.form.get('pdf_lang','ckb')
+    if lang not in ('en','ar','ckb'):
+        abort(400)
+
+    def status(channel, recipient):
+        if 'send_'+channel not in request.form:
+            return ''
+        if not recipient or not delivery.configured(channel):
+            abort(400)
+        return 'queued'
+    return (email,wa,lang,secrets.token_hex(16),status('email',email),status('whatsapp',wa))
+
+
 @app.post('/admin/save')
 def save():
     vin = field('vin').upper()
@@ -204,10 +253,15 @@ def save():
                 data = out.getvalue()
         except (OSError, ValueError, Image.DecompressionBombError):
             abort(400)
+    destinations = delivery_fields()
     values = (field('owner'),field('phone'),field('model'),field('film'),field('coverage'),
               installed, expires, money('price'), 'published' in request.form, data)
     with db() as c:
         if request.form.get('edit'):
+            previous = c.execute('SELECT email_state,wa_state FROM vehicles WHERE vin=%s FOR UPDATE',
+                                 (vin,)).fetchone()
+            if previous and any(state in ('queued','sending') for state in previous.values()):
+                abort(423)
             if not c.execute("""UPDATE vehicles SET owner=%s,phone=%s,model=%s,film=%s,coverage=%s,
                 installed=%s,expires=%s,price=%s,published=%s,photo=coalesce(%s,photo)
                 WHERE vin=%s AND NOT archived""", values+(vin,)).rowcount:
@@ -216,7 +270,10 @@ def save():
             expires,price,published,photo,vin) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT DO NOTHING""",values+(vin,)).rowcount:
             abort(409)
-    return back()
+        c.execute("""UPDATE vehicles SET email=%s, whatsapp=%s, pdf_lang=%s,
+            delivery_key=%s,email_state=%s,wa_state=%s WHERE vin=%s""", destinations+(vin,))
+    session["saved"] = vin
+    return back("#saved")
 
 
 @app.post('/admin/delete')
@@ -252,6 +309,7 @@ def logout():
 @app.errorhandler(401)
 @app.errorhandler(403)
 @app.errorhandler(409)
+@app.errorhandler(423)
 @app.errorhandler(413)
 @app.errorhandler(429)
 @app.errorhandler(404)
@@ -264,4 +322,6 @@ def error(e):
 if __name__=='__main__':
     from waitress import serve
     init()
+    if any(delivery.configured(ch) for ch in delivery.SETTINGS):
+        threading.Thread(target=delivery.run,args=(db,),daemon=True).start()
     serve(app,host='0.0.0.0',port=int(os.environ.get('PORT','8080')))

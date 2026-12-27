@@ -1,0 +1,6 @@
+<form class=pdf-tools method=post action="/admin/certificate?lang={{lang}}">
+{{csrf()}}<input type=hidden name=vin value="{{r.vin}}">
+<button>{{t('Download PDF|دابەزاندنی PDF|تنزيل PDF')}}</button>
+<button hidden type=button class=outline data-share>{{t('Share PDF|هاوبەشکردنی PDF|مشاركة PDF')}}</button>
+<span role=status hidden>{{t('Download the PDF and attach it in WhatsApp or email.|فایلی PDF دابگرە و بە واتساپ یان ئیمەیڵ هاوپێچی بکە.|نزّل الملف وأرفقه عبر واتساب أو البريد.')}}</span>
+</form>

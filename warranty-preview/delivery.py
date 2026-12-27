@@ -1,0 +1,145 @@
+"""Private warranty documents and outbound delivery adapters."""
+import base64
+import io
+import logging
+import os
+import time
+from pathlib import Path
+
+import arabic_reshaper
+import requests
+from bidi.algorithm import get_display
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
+
+pdfmetrics.registerFont(TTFont('Vazir', str(Path(__file__).with_name('Vazirmatn.ttf'))))
+FILENAME = 'ZEBAZ-Warranty.pdf'
+SETTINGS = {
+    'email': ('RESEND_API_KEY', 'WARRANTY_FROM'),
+    'whatsapp': ('WA_TOKEN', 'WA_PHONE_ID', 'WA_TEMPLATE', 'WA_LANGUAGE'),
+}
+
+
+def configured(channel):
+    return all(os.getenv(key, '').strip() for key in SETTINGS[channel])
+
+
+def certificate(row):
+    output = io.BytesIO()
+    pdf = Canvas(output, pagesize=(595, 842))
+    pdf.setTitle('ZEBAZ PPF Warranty')
+    pdf.setAuthor('ZEBAZ PPF')
+    locale = {'en': 0, 'ckb': 1, 'ar': 2}[row['pdf_lang']]
+
+    def label(words):
+        return words.split('|')[locale]
+
+    def shape(value):
+        return get_display(arabic_reshaper.reshape(str(value)))
+
+    def text(x, y, value, size=13, color='#171b22', right=False):
+        pdf.setFont('Vazir', size)
+        pdf.setFillColor(color)
+        draw = pdf.drawRightString if right else pdf.drawString
+        draw(x, y, shape(value))
+
+    pdf.setFillColor('#11151a')
+    pdf.rect(0, 690, 595, 152, stroke=0, fill=1)
+    pdf.setFillColor('#e73430')
+    pdf.rect(0, 686, 595, 4, stroke=0, fill=1)
+    text(42, 780, 'Z E B A Z   /   P P F', 18, '#ffffff')
+    text(552, 780, 'zebazppf.com', 12, '#eeeeee', True)
+    text(42, 721, label('Warranty certificate|بڕوانامەی گەرەنتی|شهادة الضمان'), 28, '#ffffff')
+    fields = [
+        ('model', 'Vehicle|ئۆتۆمبێل|السيارة'),
+        ('vin', 'VIN|ژمارەی شاسی|رقم الهيكل'),
+        ('film', 'Protection film|فیلمی پاراستن|فيلم الحماية'),
+        ('coverage', 'Coverage|داپۆشین|التغطية'),
+        ('installed', 'Installation date|بەرواری دامەزراندن|تاريخ التركيب'),
+        ('expires', 'Expiry date|کۆتایی گەرەنتی|تاريخ الانتهاء'),
+    ]
+    y = 645
+    for key, title in fields:
+        text(42, y, label(title), 12, '#626975')
+        lines = ['']
+        for ch in ' '.join(str(row[key]).split()):
+            if pdfmetrics.stringWidth(shape(lines[-1]+ch), 'Vazir', 14) > 505:
+                lines.append('')
+            lines[-1] += ch
+        for line in lines:
+            y -= 21
+            text(552, y, line, 14, right=True)
+        pdf.setStrokeColor('#d8dce1')
+        pdf.line(42, y-13, 552, y-13)
+        y -= 46
+    text(42, 64, label('Verify your VIN at|بۆ پشکنینی ژمارەی شاسی|للتحقق من رقم الهيكل'), 12)
+    text(552, 64, 'https://zebazppf.com', 14, '#b61e22', True)
+    pdf.save()
+    return output.getvalue()
+
+
+def submit(channel, row, pdf):
+    if channel == 'email':
+        response = requests.post('https://api.resend.com/emails', timeout=15,
+            headers={'Authorization': 'Bearer '+os.environ['RESEND_API_KEY'],
+                     'Idempotency-Key': row['delivery_key']},
+            json={'from': os.environ['WARRANTY_FROM'], 'to': [row['email']],
+                  'subject': 'ZEBAZ PPF | Warranty',
+                  'text': {'en':'Your warranty certificate is attached.',
+                           'ckb':'بڕوانامەی گەرەنتییەکەت هاوپێچ کراوە.',
+                           'ar':'شهادة الضمان مرفقة.'}[row['pdf_lang']],
+                  'attachments':[{'filename':FILENAME,'content':base64.b64encode(pdf).decode()}]})
+        response.raise_for_status()
+        return bool(response.json()['id'])
+    base = 'https://graph.facebook.com/v23.0/' + os.environ['WA_PHONE_ID']
+    headers = {'Authorization': 'Bearer '+os.environ['WA_TOKEN']}
+    upload = requests.post(base+'/media', headers=headers, timeout=15,
+                           data={'messaging_product':'whatsapp','type':'application/pdf'},
+                           files={'file':(FILENAME,pdf,'application/pdf')})
+    upload.raise_for_status()
+    document = {'id':upload.json()['id'],'filename':FILENAME}
+    response = requests.post(base+'/messages', headers=headers, timeout=15, json={
+        'messaging_product':'whatsapp','to':row['whatsapp'],'type':'template',
+        'template':{'name':os.environ['WA_TEMPLATE'],'language':{'code':os.environ['WA_LANGUAGE']},
+                    'components':[{'type':'header','parameters':[{'type':'document','document':document}]}]}})
+    response.raise_for_status()
+    return bool(response.json()['messages'][0]['id'])
+
+
+def process_one(db):
+    # Commit the claim before calling a provider. Never retry ambiguous sends automatically.
+    with db() as c:
+        c.execute("""UPDATE vehicles SET
+            email_state=CASE WHEN email_state='sending' THEN 'failed' ELSE email_state END,
+            wa_state=CASE WHEN wa_state='sending' THEN 'failed' ELSE wa_state END
+            WHERE claimed_at < now()-interval '5 minutes'
+            AND (email_state='sending' OR wa_state='sending')""")
+        row = c.execute("""SELECT vin,model,film,coverage,installed,expires,email,whatsapp,
+            pdf_lang,delivery_key,email_state,wa_state FROM vehicles
+            WHERE NOT archived AND (email_state='queued' OR wa_state='queued')
+            ORDER BY installed FOR UPDATE SKIP LOCKED LIMIT 1""").fetchone()
+        if not row:
+            return False
+        column, channel = ('email_state','email') if row['email_state']=='queued' else ('wa_state','whatsapp')
+        c.execute(f"UPDATE vehicles SET {column}='sending',claimed_at=now() WHERE vin=%s", (row['vin'],))
+    state = 'failed'
+    try:
+        if submit(channel, row, certificate(row)):
+            state = 'accepted'
+    except Exception:
+        logging.warning('Warranty submission unconfirmed for %s', channel)
+    with db() as c:
+        c.execute(f"UPDATE vehicles SET {column}=%s WHERE vin=%s AND delivery_key=%s",
+                  (state,row['vin'],row['delivery_key']))
+    return True
+
+
+def run(db):
+    while True:
+        try:
+            if process_one(db):
+                continue
+        except Exception:
+            logging.error('Warranty queue unavailable')
+        time.sleep(5)

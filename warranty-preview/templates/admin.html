@@ -20,6 +20,7 @@
 {{input('vin','VIN|ژمارەی شاسی|رقم الهيكل',r.vin)}}
 {{input('model','Make and model|جۆر و مۆدێل|النوع والطراز',r.model)}}
 {{contact(r)}}
+{% include 'delivery.html' %}
 {{input('film','Film|فیلم|الفيلم',r.film)}}
 {{input('coverage','Coverage|داپۆشین|التغطية',r.coverage)}}
 {{input('installed','Installation|دامەزراندن|التركيب',r.installed or today,'date')}}
@@ -42,8 +43,12 @@
 <input id=search type=search placeholder="{{t('Search vehicles and customers|گەڕان بۆ ئۆتۆمبێل و کڕیار|بحث عن سيارات وعملاء')}}">
 <h2 id=fleet>{{fleet}}</h2>
 {% for r in rows %}
-<details class=panel data-search="{{r.vin}} {{r.model}} {{r.owner}} {{r.phone}}">
-<summary><b>{{r.model}}</b> · <bdi>{{r.vin}}</bdi> · {{r.owner}} · {{r.expires}} · {{t('Active|چالاک|سارٍ') if r.installed<=today<=r.expires else t('Inactive|ناچالاک|غير سارٍ')}} · {{t('Edit|دەستکاری|تعديل')}}</summary>
+<details class=panel {% if saved==r.vin %}open id=saved{% endif %} data-search="{{r.vin}} {{r.model}} {{r.owner}} {{r.phone}} {{r.email}} {{r.whatsapp}}">
+<summary><b>{{r.model}}</b> · <bdi>{{r.vin}}</bdi> · {{r.owner}} · {{r.expires}} · {{t('Active|چالاک|سارٍ') if r.installed<=today<=r.expires else t('Inactive|ناچالاک|غير سارٍ')}} · {{t('Edit|دەستکاری|تعديل')}} · PDF
+{% for channel,status in [('Email',r.email_state),('WhatsApp',r.wa_state)] if status %}
+<br>{{channel}} · {{t({'accepted':'Accepted by provider|دابینکەر وەریگرت|قبله المزوّد','failed':'Unconfirmed · check before resending|نەسەلمێنراوە · پێش ناردنەوە بپشکنە|غير مؤكد · تحقق قبل الإعادة','queued':'Queued|لە ڕیزدایە|في الانتظار','sending':'Sending|لە ناردندایە|جارٍ الإرسال'}[status])}}
+{% endfor %}</summary>
+ {% include 'certificate.html' %}
 {{vehicle(r)}}
 <form method=post action="/admin/delete?lang={{lang}}" data-confirm="{{t('Remove from lookup and archive sale?|لە گەڕان لایببە و فرۆشتنەکە ئەرشیف بکە؟|إزالة من البحث وأرشفة البيع؟')}}">{{csrf()}}<input type=hidden name=vin value="{{r.vin}}"><button class=outline>{{t('Delete vehicle|سڕینەوەی ئۆتۆمبێل|حذف السيارة')}}</button></form>
 </details>{% endfor %}

@@ -210,3 +210,30 @@ function setupProtection(){
   }).observe($('#cars'),{childList:true})
 }
 if($('#protection')) setupProtection()
+
+document.querySelectorAll('.pdf-tools').forEach(form=>{
+  const share=form.querySelector('[data-share]')
+  const hint=form.querySelector('[role=status]')
+  if(!navigator.share || !navigator.canShare){
+    hint.hidden=false
+    return
+  }
+  share.hidden=false
+  share.onclick=async()=>{
+    share.disabled=true
+    try{
+      const response=await fetch(form.action,{method:'POST',body:new FormData(form)})
+      if(!response.ok || !response.headers.get('content-type')?.startsWith('application/pdf')) throw Error()
+      const file=new File([await response.blob()],'ZEBAZ-Warranty.pdf',{type:'application/pdf'})
+      if(!navigator.canShare({files:[file]})) throw Error()
+      await navigator.share({files:[file],title:'ZEBAZ PPF'})
+    }catch(error){
+      if(error.name!=='AbortError') hint.hidden=false
+    }finally{
+      share.disabled=false
+    }
+  }
+})
+document.querySelectorAll('.send-options input').forEach(box=>{
+  box.onchange=()=>{box.form.elements[box.name.slice(5)].required=box.checked}
+})

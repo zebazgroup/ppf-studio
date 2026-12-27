@@ -201,3 +201,8 @@ section h2,#faq summary,#faq p{position:relative}
 }
 .headlight-shield{height:auto;pointer-events:none;opacity:.65;mask-image:none;transition:opacity .8s,scale 1.5s}
 .second .headlight-shield{opacity:0;scale:1.06}
+.fields select,.send-options{background:#202429;color:white;border:1px solid var(--line);padding:12px;border-radius:6px;margin:6px 0 12px;min-width:0}
+.fields select{display:block;width:100%;font:inherit}
+.send-options{grid-column:1/-1}
+.send-options label{display:block;padding:6px}
+.pdf-tools{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0;align-items:center}

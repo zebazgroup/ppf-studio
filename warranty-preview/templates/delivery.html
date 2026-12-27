@@ -1,0 +1,12 @@
+<label>{{t('Email|ئیمەیڵ|البريد الإلكتروني')}}<input name=email type=email dir=ltr maxlength=254 value="{{r.email}}" placeholder="name@example.com"></label>
+<label>WhatsApp<input name=whatsapp type=tel dir=ltr value="{{r.whatsapp}}" placeholder="+964 7XX XXX XXXX" maxlength=25></label>
+<label>{{t('PDF language|زمانی PDF|لغة الملف')}}
+<select name=pdf_lang>{% for code,name in [('ckb','کوردی'),('ar','العربية'),('en','English')] %}
+<option value="{{code}}" {% if (r.pdf_lang or lang)==code %}selected{% endif %}>{{name}}</option>{% endfor %}</select></label>
+<fieldset class=send-options>
+<legend>{{t('Send PDF on save with customer permission|بە ڕەزامەندیی کڕیار PDF بنێرە لە کاتی پاشەکەوتکردن|إرسال الشهادة عند الحفظ بموافقة العميل')}}</legend>
+{% for channel,title in [('email',t('Email|ئیمەیڵ|البريد الإلكتروني')),('whatsapp','WhatsApp')] %}
+<label><input type=checkbox name="send_{{channel}}" {% if not configured(channel) %}disabled{% endif %}> {{title}}
+{% if not configured(channel) %} · {{t('Setup required|پێویستی بە ڕێکخستنە|يلزم الإعداد')}}{% endif %}</label>
+{% endfor %}
+</fieldset>

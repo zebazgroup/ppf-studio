@@ -3,7 +3,7 @@
 <section class="panel login"><small>ZEBAZ PPF</small>
 {% if error %}
 <h2>{{error}}</h2>
-<p>{{t({403:'Check password or refresh|وشەی نهێنی بپشکنە یان نوێ بکەوە|تحقق من كلمة المرور أو حدّث الصفحة',409:'VIN already registered or archived|ژمارەی شاسی تۆمارکراوە یان ئەرشیف کراوە|رقم الهيكل مسجل أو مؤرشف',429:'Try again in five minutes|دوای پێنج خولەک هەوڵ بدەوە|حاول بعد خمس دقائق'}.get(error,'Check fields, dates and photo (8 MB max)|خانەکان و بەروار و وێنە بپشکنە (٨ مێگابایت)|تحقق من الحقول والتواريخ والصورة (٨ ميغابايت)'))}}</p>
+<p>{{t({423:'Delivery pending. Refresh before editing.|ناردن تەواو نەبووە. پێش دەستکاری نوێ بکەوە.|الإرسال قيد التنفيذ. حدّث الصفحة قبل التعديل.',400:'Check the fields, email and WhatsApp number.|خانەکان و ئیمەیڵ و ژمارەی واتساپ بپشکنە.|تحقق من الحقول والبريد ورقم واتساب.',403:'Check password or refresh|وشەی نهێنی بپشکنە یان نوێ بکەوە|تحقق من كلمة المرور أو حدّث الصفحة',409:'VIN already registered or archived|ژمارەی شاسی تۆمارکراوە یان ئەرشیف کراوە|رقم الهيكل مسجل أو مؤرشف',429:'Try again in five minutes|دوای پێنج خولەک هەوڵ بدەوە|حاول بعد خمس دقائق'}.get(error,'Check fields, dates and photo (8 MB max)|خانەکان و بەروار و وێنە بپشکنە (٨ مێگابایت)|تحقق من الحقول والتواريخ والصورة (٨ ميغابايت)'))}}</p>
 <a href="/admin?lang={{lang}}">{{t('Back|گەڕانەوە|عودة')}}</a>
 {% else %}
 <h2>{{t('Admin|بەڕێوەبەر|الإدارة')}}</h2>

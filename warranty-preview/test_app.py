@@ -45,12 +45,36 @@ def workflow():
     assert verify().status_code == 404
     assert post('/save',**dict(record,expires='2020-01-01')) == 400
     assert post('/save',**record,photo=(io.BytesIO(b'bad'),'bad.jpg')) == 400
+    assert post('/save',**record,email='bad')==400
+    assert post('/save',**record,whatsapp='bad')==400
+    assert client.post('/admin/certificate',data={'vin':record['vin']}).status_code==403
     with open('static/1.webp','rb') as f:
         assert post('/save',**record,photo=(f,'a.webp')) == 303
     app.init()
     assert post('/save',**record)==409
     assert client.get('/api/gallery').json==[]
     assert verify().json['active']
+    import delivery
+    settings={name:'test' for keys in delivery.SETTINGS.values() for name in keys}
+    dest=dict(email='demo@example.com',whatsapp='07501234567',send_email='on',send_whatsapp='on')
+    with patch.dict(os.environ,settings), patch('delivery.requests.post') as send:
+        assert post('/save',**record,edit='1',**dest)==303
+        assert post('/save',**record,edit='1',**dest)==423
+        send.return_value.json.return_value={'id':'ok','messages':[{'id':'accepted'}]}
+        assert delivery.process_one(app.db)
+        assert send.call_args.kwargs['json']['to']==['demo@example.com']
+        assert delivery.process_one(app.db)
+        assert send.call_args.kwargs['json']['to']=='9647501234567'
+        assert send.call_count==3 and not delivery.process_one(app.db)
+        assert 'email' not in verify().json and 'whatsapp' not in verify().json
+        for lang in ['ckb','ar','en']:
+            assert client.get('/admin?lang='+lang).status_code==200
+            assert post('/save',**record,edit='1',pdf_lang=lang,**dest)==303
+            send.side_effect=TimeoutError()
+            assert delivery.process_one(app.db) and delivery.process_one(app.db)
+            assert 'Unconfirmed' in client.get('/admin?lang=en').text
+            doc=client.post('/admin/certificate',data={'csrf':token,'vin':record['vin']})
+            assert doc.data.startswith(b'%PDF') and doc.headers['Cache-Control']=='no-store'
     assert post('/save',**dict(record,expires='2024-12-31'),edit='1',published='on')==303
     assert not verify().json['active']
     gallery=client.get('/api/gallery')
@@ -70,6 +94,7 @@ def workflow():
     assert '$118.45' in client.get('/admin').text
     assert post('/logout')==303
     assert post('/expense')==401
+    assert post('/certificate')==401
     for _ in range(40):
         response=verify()
     assert response.status_code==429
