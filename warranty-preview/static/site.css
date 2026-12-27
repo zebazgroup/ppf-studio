@@ -83,6 +83,9 @@ dd{margin:0 0 12px}
 label input:not([type=checkbox]),#search{display:block;width:100%;background:#202429;border:1px solid var(--line);margin:6px 0 12px;padding:12px;color:white}
 .fields label{min-width:0}
 .fields button{margin-bottom:12px}
+.vin-specs{grid-column:1/-1}
+.vin-specs dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow-wrap:anywhere}
+.vin-specs dd{margin:0}
 @media(max-width:850px){
 header{height:72px}
 nav{display:none}

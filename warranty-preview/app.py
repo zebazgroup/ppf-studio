@@ -5,14 +5,20 @@ import os
 import re
 import secrets
 import threading
+from calendar import monthrange
 from decimal import Decimal
 
 import delivery
+import vin_specs
+import warranty_terms
 from email_validator import validate_email, EmailNotValidError
 import psycopg
+import requests
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, session
+from itsdangerous import BadData, URLSafeTimedSerializer
 from PIL import Image, ImageOps
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from werkzeug.security import check_password_hash
 
 app = Flask(__name__)
@@ -22,6 +28,7 @@ app.config.update(MAX_CONTENT_LENGTH=8*1024*1024, SESSION_COOKIE_SECURE=True,
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                   PERMANENT_SESSION_LIFETIME=datetime.timedelta(minutes=30))
 VIN = re.compile('[A-HJ-NPR-Z0-9]{17}')
+vin_snapshot = URLSafeTimedSerializer(app.secret_key, salt='vehicle-specifications')
 
 
 def db():
@@ -43,6 +50,9 @@ def init():
         ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS published boolean NOT NULL DEFAULT false;
         ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
         ALTER TABLE vehicles
+            ADD COLUMN IF NOT EXISTS paint_color text NOT NULL DEFAULT '',
+            ADD COLUMN IF NOT EXISTS specifications jsonb NOT NULL DEFAULT '[]'::jsonb,
+            ADD COLUMN IF NOT EXISTS warranty_months smallint,
             ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '',
             ADD COLUMN IF NOT EXISTS whatsapp text NOT NULL DEFAULT '',
             ADD COLUMN IF NOT EXISTS pdf_lang text NOT NULL DEFAULT 'ckb',
@@ -56,6 +66,10 @@ def init():
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
             occurred_at timestamptz NOT NULL DEFAULT now(),
             event text NOT NULL);
+        CREATE TABLE IF NOT EXISTS warranty_defaults(
+            singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+            film text NOT NULL, coverage text NOT NULL,
+            price numeric(12,2) NOT NULL CHECK (price>=0));
         """)
 
 
@@ -148,11 +162,14 @@ def verify():
     if not VIN.fullmatch(vin):
         abort(400)
     with db() as c:
-        row = c.execute("""SELECT model,film,coverage,installed,expires,right(vin,4) AS last4
+        row = c.execute("""SELECT model,film,coverage,installed,expires,right(vin,4) AS last4,
+            paint_color,specifications,warranty_months
             FROM vehicles WHERE vin=%s AND NOT archived""", (vin,)).fetchone()
     if not row:
         abort(404)
     row['active'] = row['installed'] <= datetime.date.today() <= row['expires']
+    row.update(warranty_terms.customer_details(row, request.args.get('lang', 'en')))
+    del row['specifications'], row['warranty_months']
     for field in ('installed','expires'):
         row[field] = row[field].isoformat()
     return jsonify(row)
@@ -193,20 +210,56 @@ def admin():
     if not session.get('admin'):
         return render_template('login.html')
     with db() as c:
-        rows = c.execute("""SELECT vin,owner,phone,email,whatsapp,email_state,wa_state,pdf_lang,model,film,coverage,installed,expires,price,published,
+        rows = c.execute("""SELECT vin,owner,phone,email,whatsapp,email_state,wa_state,pdf_lang,model,film,coverage,installed,expires,price,published,paint_color,specifications,
             photo IS NOT NULL AS has_photo FROM vehicles WHERE NOT archived ORDER BY installed DESC""").fetchall()
         expenses = c.execute('SELECT * FROM expenses ORDER BY day DESC,id DESC').fetchall()
         revenue = c.execute('SELECT coalesce(sum(price),0) AS total FROM vehicles').fetchone()['total']
+        preset = c.execute('SELECT film,coverage,price FROM warranty_defaults WHERE singleton').fetchone()
+    today = datetime.date.today()
+    if preset:
+        preset['expires'] = add_months(today, warranty_terms.PACKAGES[preset['coverage']][1])
     return render_template('admin.html', rows=rows, expenses=expenses, revenue=revenue, configured=delivery.configured,
-                           saved=session.pop("saved",None),
+                           saved=session.pop("saved",None), preset=preset or {}, today=today,
+                           films=warranty_terms.FILMS, packages=warranty_terms.PACKAGES,
                            cost=sum(e['amount'] for e in expenses))
 
 
-def field(name):
+def field(name, max_length=160):
     value = request.form[name].strip()
-    if not value or len(value)>160 or '\0' in value:
+    if not value or len(value)>max_length or '\0' in value:
         abort(400)
     return value
+
+
+@app.post('/admin/vin-specs')
+def lookup_vin_specs():
+    vin = field('vin').upper()
+    if not VIN.fullmatch(vin):
+        return jsonify(status='invalid_vin'), 400
+    limit(30)
+    try:
+        result = vin_specs.decode(vin)
+    except (requests.RequestException, ValueError):
+        app.logger.warning('Vehicle specification provider unavailable')
+        return jsonify(status='unavailable'), 503
+    if result['specifications']:
+        result['snapshot'] = vin_snapshot.dumps({'vin': vin, 'specifications': result['specifications']})
+    return jsonify(result)
+
+
+def saved_specs(vin):
+    snapshot = request.form.get('vin_snapshot')
+    if not snapshot:
+        return None
+    if len(snapshot) > 65536:
+        abort(400)
+    try:
+        result = vin_snapshot.loads(snapshot, max_age=86400)
+    except BadData:
+        abort(400)
+    if result['vin'] != vin:
+        abort(400)
+    return Jsonb(result['specifications'])
 
 
 def money(name):
@@ -223,10 +276,30 @@ def date(name):
         abort(400)
 
 
+def add_months(day, months):
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    month += 1
+    return datetime.date(year, month, min(day.day, monthrange(year, month)[1]))
+
+
+@app.post('/admin/warranty-defaults')
+def update_warranty_defaults():
+    film, coverage = field('film'), field('coverage')
+    if film not in warranty_terms.FILMS or coverage not in warranty_terms.PACKAGES:
+        abort(400)
+    with db() as c:
+        c.execute("""INSERT INTO warranty_defaults(film,coverage,price) VALUES(%s,%s,%s)
+            ON CONFLICT (singleton) DO UPDATE SET film=excluded.film, coverage=excluded.coverage,
+            price=excluded.price""", (film, coverage, money('price')))
+        audit(c, 'warranty_defaults_updated')
+    return back('#warranty-defaults')
+
+
 @app.post('/admin/certificate')
 def download():
     with db() as c:
-        row = c.execute("""SELECT vin,model,film,coverage,installed,expires,pdf_lang
+        row = c.execute("""SELECT vin,model,film,coverage,installed,expires,pdf_lang,
+            paint_color,specifications,warranty_months
             FROM vehicles WHERE vin=%s AND NOT archived""",(field('vin'),)).fetchone()
         if not row:
             abort(404)
@@ -265,9 +338,13 @@ def delivery_fields():
 @app.post('/admin/save')
 def save():
     vin = field('vin').upper()
-    installed, expires = date('installed'), date('expires')
-    if not VIN.fullmatch(vin) or expires < installed:
+    if not VIN.fullmatch(vin):
         abort(400)
+    installed = date('installed')
+    film, coverage = field('film'), field('coverage')
+    editing = bool(request.form.get('edit'))
+    color = None if editing and not request.form.get('paint_color','').strip() else field('paint_color', 80)
+    specs = saved_specs(vin)
     image = request.files.get('photo')
     data = None
     if image and image.filename:
@@ -282,21 +359,41 @@ def save():
         except (OSError, ValueError, Image.DecompressionBombError):
             abort(400)
     destinations = delivery_fields()
-    values = (field('owner'),field('phone'),field('model'),field('film'),field('coverage'),
-              installed, expires, money('price'), 'published' in request.form, data)
     with db() as c:
-        if request.form.get('edit'):
-            previous = c.execute('SELECT email_state,wa_state FROM vehicles WHERE vin=%s FOR UPDATE',
-                                 (vin,)).fetchone()
-            if previous and any(state in ('queued','sending') for state in previous.values()):
+        previous = None
+        if editing:
+            previous = c.execute('''SELECT email_state,wa_state,film,coverage,warranty_months
+                FROM vehicles WHERE vin=%s AND NOT archived FOR UPDATE''', (vin,)).fetchone()
+            if not previous:
+                abort(404)
+            if any(previous[key] in ('queued','sending') for key in ('email_state','wa_state')):
                 abort(423)
+        if film not in warranty_terms.FILMS and (not previous or film != previous['film']):
+            abort(400)
+        if coverage in warranty_terms.PACKAGES:
+            term = warranty_terms.PACKAGES[coverage][1]
+            try:
+                expires = add_months(installed, term)
+            except ValueError:
+                abort(400)
+        elif previous and coverage == previous['coverage']:
+            term, expires = previous['warranty_months'], date('expires')
+            if expires < installed:
+                abort(400)
+        else:
+            abort(400)
+        values = (field('owner'),field('phone'),field('model'),film,coverage,
+                  installed, expires, money('price'), 'published' in request.form, data, term)
+        if editing:
             if not c.execute("""UPDATE vehicles SET owner=%s,phone=%s,model=%s,film=%s,coverage=%s,
-                installed=%s,expires=%s,price=%s,published=%s,photo=coalesce(%s,photo)
-                WHERE vin=%s AND NOT archived""", values+(vin,)).rowcount:
+                installed=%s,expires=%s,price=%s,published=%s,photo=coalesce(%s,photo),
+                warranty_months=%s,paint_color=coalesce(%s,paint_color),specifications=coalesce(%s,specifications)
+                WHERE vin=%s AND NOT archived""", values+(color,specs,vin)).rowcount:
                 abort(404)
         elif not c.execute("""INSERT INTO vehicles(owner,phone,model,film,coverage,installed,
-            expires,price,published,photo,vin) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT DO NOTHING""",values+(vin,)).rowcount:
+            expires,price,published,photo,warranty_months,paint_color,specifications,vin)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,coalesce(%s,'[]'::jsonb),%s)
+            ON CONFLICT DO NOTHING""",values+(color,specs,vin)).rowcount:
             abort(409)
         c.execute("""UPDATE vehicles SET email=%s, whatsapp=%s, pdf_lang=%s,
             delivery_key=%s,email_state=%s,wa_state=%s WHERE vin=%s""", destinations+(vin,))

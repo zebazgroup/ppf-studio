@@ -87,12 +87,19 @@ if($('#lookup')){
     if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin))return show(t('Enter 17 letters or digits, excluding I, O and Q.|١٧ پیت یان ژمارە بنووسە بەبێ I و O و Q.|أدخل 17 حرفاً أو رقماً باستثناء I وO وQ.'))
     $('#lookup button').disabled=true
     try{
-      const r=await fetch('/api/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vin})})
+      const r=await fetch('/api/verify?lang='+encodeURIComponent(lang),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vin})})
       if(r.status===404)return show(t('No warranty found|گەرەنتی نەدۆزرایەوە|لم يتم العثور على ضمان'))
       if(r.status===429)return show(t('Try again in five minutes|دوای پێنج خولەک هەوڵ بدەوە|حاول بعد خمس دقائق'))
       if(!r.ok)throw Error()
       const v=await r.json()
-      for(const [key,label] of Object.entries({model:'Vehicle|ئۆتۆمبێل|السيارة',film:'Film|فیلم|الفيلم',coverage:'Coverage|داپۆشین|التغطية',installed:'Installed|دامەزراندن|التركيب',expires:'Expires|کۆتایی|الانتهاء'})){
+      const labels = {
+        model:'Vehicle|ئۆتۆمبێل|السيارة', model_year:'Model year|ساڵی مۆدێل|سنة الموديل',
+        paint_color:'Paint color|ڕەنگی ئۆتۆمبێل|لون السيارة', film:'PPF film|جۆری فیلمی PPF|نوع فيلم PPF',
+        coverage:'Coverage|داپۆشین|التغطية', warranty_term:'Warranty term|ماوەی گەرەنتی|مدة الضمان',
+        installed:'Installed|دامەزراندن|التركيب', expires:'Expires|کۆتایی|الانتهاء'
+      }
+      for(const [key,label] of Object.entries(labels)){
+        if (!v[key]) continue
         append($('dl'),'dt',t(label))
         append($('dl'),'dd',v[key]).dir='auto'
       }
@@ -236,4 +243,105 @@ document.querySelectorAll('.pdf-tools').forEach(form=>{
 })
 document.querySelectorAll('.send-options input').forEach(box=>{
   box.onchange=()=>{box.form.elements[box.name.slice(5)].required=box.checked}
+})
+
+function setupVinSpecs(form) {
+  const vinInput = form.elements.vin
+  const modelInput = form.elements.model
+  const snapshot = form.elements.vin_snapshot
+  const panel = form.querySelector('.vin-specs')
+  const status = panel.querySelector('[role=status]')
+  const retry = panel.querySelector('[data-vin-retry]')
+  const details = panel.querySelector('details')
+  const specs = details.querySelector('dl')
+  const messages = {
+    loading: t('Looking up vehicle specifications…|تایبەتمەندییەکانی ئۆتۆمبێل دەدۆزرێنەوە…|جارٍ البحث عن مواصفات السيارة…'),
+    matched: t('Vehicle specifications found. Check the make and model before saving.|زانیارییەکانی ئۆتۆمبێل دۆزرانەوە. پێش پاشەکەوتکردن مارکە و مۆدێل بپشکنە.|تم العثور على المواصفات. راجع الشركة والطراز قبل الحفظ.'),
+    partial: t('Only some specifications were found. Enter the make and model manually.|هەندێک زانیاری دۆزرایەوە. مارکە و مۆدێل بە دەست بنووسە.|توفرت بعض المواصفات فقط. أدخل الشركة والطراز يدويًا.'),
+    not_found: t('No specifications found. Enter the make and model manually.|زانیاری نەدۆزرایەوە. مارکە و مۆدێل بە دەست بنووسە.|لم يتم العثور على مواصفات. أدخل الشركة والطراز يدويًا.'),
+    unavailable: t('Lookup is unavailable. Try again or enter the make and model manually.|گەڕان بەردەست نییە. دووبارە هەوڵ بدەوە یان مارکە و مۆدێل بە دەست بنووسە.|البحث غير متاح. أعد المحاولة أو أدخل الشركة والطراز يدويًا.'),
+    rate_limited: t('Too many lookups. Try again in five minutes or enter the details manually.|گەڕان زۆرە. دوای پێنج خولەک هەوڵ بدەوە یان زانیارییەکان بە دەست بنووسە.|طلبات بحث كثيرة. حاول بعد خمس دقائق أو أدخل التفاصيل يدويًا.')
+  }
+  const readVin = () => vinInput.value.trim().toUpperCase()
+  let lastVin, autoModel, pending
+
+  async function lookup(force = false) {
+    const vin = readVin()
+    if (!force && vin === lastVin) return
+    lastVin = vin
+    pending?.abort()
+    snapshot.value = ''
+    if (autoModel && modelInput.value === autoModel) modelInput.value = ''
+    autoModel = undefined
+    status.textContent = ''
+    specs.replaceChildren()
+    details.hidden = true
+    details.open = false
+    retry.hidden = true
+    panel.hidden = !/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)
+    if (panel.hidden) return
+
+    const current = new AbortController()
+    pending = current
+    status.textContent = messages.loading
+    try {
+      const response = await fetch(form.dataset.vinLookup, {
+        method: 'POST',
+        body: new URLSearchParams({vin, csrf: form.elements.csrf.value}),
+        signal: current.signal
+      })
+      if (current.signal.aborted || readVin() !== vin) return
+      if (response.status === 429) {
+        status.textContent = messages.rate_limited
+        retry.hidden = false
+        return
+      }
+      if (!response.ok) throw Error()
+      const result = await response.json()
+      if (current.signal.aborted || readVin() !== vin) return
+      snapshot.value = result.snapshot || ''
+      if (result.model && !modelInput.value.trim() && result.model.length <= modelInput.maxLength) {
+        modelInput.value = autoModel = result.model
+      }
+      for (const {label, value} of result.specifications) {
+        append(specs,'dt',label).dir = 'auto'
+        append(specs,'dd',value).dir = 'auto'
+      }
+      details.hidden = !specs.childElementCount
+      status.textContent = messages[result.status]
+    } catch {
+      if (current.signal.aborted || readVin() !== vin) return
+      status.textContent = messages.unavailable
+      retry.hidden = false
+    }
+  }
+
+  modelInput.addEventListener('input', () => { autoModel = undefined })
+  vinInput.addEventListener('input', () => lookup())
+  retry.addEventListener('click', () => lookup(true))
+  window.addEventListener('pageshow', () => lookup())
+  lookup()
+}
+
+document.querySelectorAll('[data-vin-lookup]').forEach(setupVinSpecs)
+
+document.querySelectorAll('[data-warranty-form]').forEach(form => {
+  const {coverage, installed, expires} = form.elements
+  function updateExpiry() {
+    const months = Number(coverage.selectedOptions[0]?.dataset.months || 0)
+    const date = installed.valueAsDate
+    expires.readOnly = Boolean(months)
+    if (!months) return
+    if (!date) { expires.value = ''; return }
+    const day = date.getUTCDate()
+    date.setUTCDate(1)
+    date.setUTCMonth(date.getUTCMonth() + months)
+    const month = date.getUTCMonth()
+    date.setUTCDate(day)
+    if (date.getUTCMonth() !== month) date.setUTCDate(0)
+    expires.valueAsDate = date.getUTCFullYear() <= 9999 ? date : null
+  }
+  updateExpiry()
+  installed.addEventListener('change', updateExpiry)
+  coverage.addEventListener('change', updateExpiry)
 })

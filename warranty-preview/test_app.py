@@ -5,6 +5,7 @@ import secrets
 from unittest.mock import patch
 
 import psycopg
+import requests
 from werkzeug.security import generate_password_hash
 import app
 
@@ -41,30 +42,50 @@ def workflow():
 
     token = ''
     assert post('/save') == 401
+    assert post('/vin-specs', vin='5UXWX7C50BA000001') == 401
     client.get('/admin')
     with client.session_transaction() as s:
         token = s['csrf']
     assert post('',password='wrong') == 403
     assert post('',password='test-only') == 303
     assert post('/delete') == 403
+    assert post('/vin-specs', vin='5UXWX7C50BA000001') == 403
     with client.session_transaction() as s:
         token = s['csrf']
-    record = dict(vin='A1234567890123456',owner='Private',phone='567890',film='PPF',
-                  model='<script>',coverage='Full',installed='2024-01-01',expires='2099-01-01',price='123.45')
-    def verify():
-        return client.post('/api/verify',json={'vin':record['vin']})
+    vin = '5UXWX7C50BA003456'
+    snapshot = check_vin_specs(client, token, vin)
+    assert post('/warranty-defaults', film='Studio Film', coverage='front_shield_ppf', price='99.50') == 400
+    assert post('/warranty-defaults', film='matte_clear_ppf', coverage='front_shield_ppf', price='99.50') == 303
+    page = client.get('/admin?lang=en').text
+    assert 'data-months="12" selected' in page and 'value="matte_clear_ppf" selected' in page and 'value="99.50"' in page
+    assert '<option value="Pearl white">' in page and 'list=vehicle-colors' in page
+    assert app.add_months(app.datetime.date(2024, 2, 29), 12) == app.datetime.date(2025, 2, 28)
+    record = dict(vin=vin,owner='Private',phone='567890',film='clear_ppf',
+                  model='<script>',coverage='full_vehicle_ppf',installed='2024-01-01',expires='2099-01-01',
+                  price='123.45',paint_color='Pearl white over burgundy')
+    def verify(lang='en'):
+        return client.post('/api/verify?lang='+lang,json={'vin':record['vin']})
     assert verify().status_code == 404
-    assert post('/save',**dict(record,expires='2020-01-01')) == 400
+    assert post('/save',**dict(record,coverage='unknown package')) == 400
+    assert post('/save',**dict(record,paint_color='')) == 400
+    assert post('/save',**dict(record,paint_color='x'*81)) == 400
+    assert post('/save',**dict(record,vin='5UXWX7C50BA000001'),vin_snapshot=snapshot) == 400
+    assert post('/save',**record,vin_snapshot='tampered') == 400
     assert post('/save',**record,photo=(io.BytesIO(b'bad'),'bad.jpg')) == 400
     assert post('/save',**record,email='bad')==400
     assert post('/save',**record,whatsapp='bad')==400
     assert client.post('/admin/certificate',data={'vin':record['vin']}).status_code==403
     with open('static/1.webp','rb') as f:
-        assert post('/save',**record,photo=(f,'a.webp')) == 303
+        assert post('/save',**record,photo=(f,'a.webp'),vin_snapshot=snapshot) == 303
     app.init()
     assert post('/save',**record)==409
     assert client.get('/api/gallery').json==[]
-    assert verify().json['active']
+    public = verify().json
+    assert public['active'] and public['expires']=='2034-01-01'
+    assert public['coverage']=='Full vehicle' and public['film']=='Clear PPF' and public['warranty_term']=='10 years'
+    assert public['model_year']=='2011' and public['paint_color']=='Pearl white over burgundy'
+    assert verify('ckb').json['warranty_term']=='١٠ ساڵ'
+    assert verify('ar').json['film']=='فيلم PPF شفاف'
     import delivery
     settings={name:'test' for keys in delivery.SETTINGS.values() for name in keys}
     dest=dict(email='demo@example.com',whatsapp='07501234567',send_email='on',send_whatsapp='on')
@@ -86,8 +107,16 @@ def workflow():
             assert 'Unconfirmed' in client.get('/admin?lang=en').text
             doc=client.post('/admin/certificate',data={'csrf':token,'vin':record['vin']})
             assert doc.data.startswith(b'%PDF') and doc.headers['Cache-Control']=='no-store'
-    assert post('/save',**dict(record,expires='2024-12-31'),edit='1',published='on')==303
-    assert not verify().json['active']
+    front = dict(record, coverage='front_shield_ppf', film='matte_clear_ppf', installed='2024-02-29')
+    assert post('/save',**front,edit='1')==303
+    public = verify().json
+    assert public['expires']=='2025-02-28' and public['warranty_term']=='1 year'
+    assert public['film']=='Matte clear PPF' and public['coverage']=='Front shield only'
+    front_kit = dict(record, coverage='bonnet_fenders_bumper_ppf', film='matte_black_ppf', installed='2001-04-13')
+    assert post('/save',**front_kit,edit='1',published='on')==303
+    public = verify().json
+    assert not public['active'] and public['expires']=='2011-04-13' and public['warranty_term']=='10 years'
+    assert public['coverage']=='Bonnet, fenders and bumper' and public['film']=='Matte black PPF'
     gallery=client.get('/api/gallery')
     assert gallery.json[0]['last4']=='3456'
     for key in ['owner','phone','vin','price']:
@@ -100,6 +129,8 @@ def workflow():
     for lang in ['en','ar','ckb']:
         page=client.get('/admin?lang='+lang).text
         assert 'Edited' in page and '$118.45' in page and '&lt;script&gt;' in page
+        assert 'Pearl white over burgundy' in page and 'Engine Number of Cylinders' in page
+    assert 'specifications' not in verify().json and 'specifications' not in gallery.json[0]
     assert post('/delete',vin=record['vin'])==303
     assert verify().status_code==client.get(path).status_code==404
     assert '$118.45' in client.get('/admin').text
@@ -113,10 +144,55 @@ def workflow():
         rows = connection.execute('SELECT event FROM admin_audit ORDER BY id').fetchall()
     events = [row['event'] for row in rows]
     assert events[0] == 'sign_in' and events.count('sign_in') == 1
-    assert events.count('vehicle_saved') == 6
+    assert events.count('vehicle_saved') == 7
     assert events.count('certificate_download') == 3
     assert events.count('email_queued') == events.count('whatsapp_queued') == 4
     assert events[-3:] == ['customer_updated', 'expense_recorded', 'vehicle_archived']
+
+
+def check_vin_specs(client, token, vin):
+    path = '/admin/vin-specs'
+
+    def lookup(vin):
+        return client.post(path, data={'vin': vin, 'csrf': token})
+
+    with patch('vin_specs.requests.get') as get:
+        assert lookup('123').status_code == 400
+        get.assert_not_called()
+        values = {
+            'Error Code': '6', 'Error Text': 'Incomplete VIN', 'Vehicle Descriptor': '5UXWX7C5*BA',
+            'Make': 'BMW', 'Model': 'X3', 'Model Year': '2011', 'Doors': '4',
+            'Fuel Type - Primary': 'Gasoline', 'Engine Number of Cylinders': '6',
+            'Plant Country': 'UNITED STATES (USA)', 'Transmission Style': 'Not Applicable',
+        }
+        result = get.return_value.json
+        result.return_value = {'Results': [{'Variable': k, 'Value': v} for k, v in values.items()]}
+        match = lookup(vin.lower())
+        assert match.status_code == 200 and match.headers['Cache-Control'] == 'no-store'
+        assert match.json['status'] == 'matched' and match.json['model'] == 'BMW X3'
+        snapshot = match.json['snapshot']
+        specs = {item['label']: item['value'] for item in match.json['specifications']}
+        assert specs == {k: v for k, v in values.items() if k not in {
+            'Error Code', 'Error Text', 'Vehicle Descriptor', 'Transmission Style'}}
+        assert get.call_args.args[0].endswith('/5UXWX7C5*BA')
+        assert get.call_args.kwargs['allow_redirects'] is False
+        assert lookup('1T9ABCD10BA123456').status_code == 200
+        assert get.call_args.args[0].endswith('/1T9ABCD1*BA123')
+
+        result.return_value = {'Results': [
+            {'Variable': 'Error Code', 'Value': '6, 7'}, {'Variable': 'Make', 'Value': 'BMW'},
+            {'Variable': 'Model', 'Value': 'X3'},
+        ]}
+        partial = lookup(vin)
+        assert partial.json['status'] == 'partial' and partial.json['model'] is None
+        result.return_value = {'Results': []}
+        assert lookup(vin).json == {'status': 'not_found', 'model': None, 'specifications': []}
+        result.return_value = {'unexpected': 'body'}
+        assert lookup(vin).status_code == 503
+        get.side_effect = requests.Timeout('upstream failure with private details')
+        unavailable = lookup(vin)
+        assert unavailable.status_code == 503 and unavailable.json == {'status': 'unavailable'}
+    return snapshot
 
 
 if __name__=='__main__':

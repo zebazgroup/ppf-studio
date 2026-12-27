@@ -12,6 +12,7 @@ from bidi.algorithm import get_display
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
+from warranty_terms import customer_details
 
 pdfmetrics.registerFont(TTFont('Vazir', str(Path(__file__).with_name('Vazirmatn.ttf'))))
 FILENAME = 'ZEBAZ-Warranty.pdf'
@@ -31,6 +32,7 @@ def certificate(row):
     pdf.setTitle('ZEBAZ PPF Warranty')
     pdf.setAuthor('ZEBAZ PPF')
     locale = {'en': 0, 'ckb': 1, 'ar': 2}[row['pdf_lang']]
+    row = {**row, **customer_details(row, row['pdf_lang'])}
 
     def label(words):
         return words.split('|')[locale]
@@ -44,35 +46,47 @@ def certificate(row):
         draw = pdf.drawRightString if right else pdf.drawString
         draw(x, y, shape(value))
 
-    pdf.setFillColor('#11151a')
-    pdf.rect(0, 690, 595, 152, stroke=0, fill=1)
-    pdf.setFillColor('#e73430')
-    pdf.rect(0, 686, 595, 4, stroke=0, fill=1)
-    text(42, 780, 'Z E B A Z   /   P P F', 18, '#ffffff')
-    text(552, 780, 'zebazppf.com', 12, '#eeeeee', True)
-    text(42, 721, label('Warranty certificate|بڕوانامەی گەرەنتی|شهادة الضمان'), 28, '#ffffff')
+    def heading():
+        pdf.setFillColor('#11151a')
+        pdf.rect(0, 690, 595, 152, stroke=0, fill=1)
+        pdf.setFillColor('#e73430')
+        pdf.rect(0, 686, 595, 4, stroke=0, fill=1)
+        text(42, 780, 'Z E B A Z   /   P P F', 18, '#ffffff')
+        text(552, 780, 'zebazppf.com', 12, '#eeeeee', True)
+        text(42, 721, label('Warranty certificate|بڕوانامەی گەرەنتی|شهادة الضمان'), 28, '#ffffff')
+
+    heading()
     fields = [
         ('model', 'Vehicle|ئۆتۆمبێل|السيارة'),
+        ('model_year', 'Model year|ساڵی مۆدێل|سنة الموديل'),
+        ('paint_color', 'Paint color|ڕەنگی ئۆتۆمبێل|لون السيارة'),
         ('vin', 'VIN|ژمارەی شاسی|رقم الهيكل'),
         ('film', 'Protection film|فیلمی پاراستن|فيلم الحماية'),
         ('coverage', 'Coverage|داپۆشین|التغطية'),
+        ('warranty_term', 'Warranty term|ماوەی گەرەنتی|مدة الضمان'),
         ('installed', 'Installation date|بەرواری دامەزراندن|تاريخ التركيب'),
         ('expires', 'Expiry date|کۆتایی گەرەنتی|تاريخ الانتهاء'),
     ]
     y = 645
     for key, title in fields:
-        text(42, y, label(title), 12, '#626975')
+        if not row[key]:
+            continue
         lines = ['']
         for ch in ' '.join(str(row[key]).split()):
             if pdfmetrics.stringWidth(shape(lines[-1]+ch), 'Vazir', 14) > 505:
                 lines.append('')
             lines[-1] += ch
+        if y - 19 * len(lines) < 95:
+            pdf.showPage()
+            heading()
+            y = 645
+        text(42, y, label(title), 12, '#626975')
         for line in lines:
-            y -= 21
+            y -= 19
             text(552, y, line, 14, right=True)
         pdf.setStrokeColor('#d8dce1')
         pdf.line(42, y-13, 552, y-13)
-        y -= 46
+        y -= 38
     text(42, 64, label('Verify your VIN at|بۆ پشکنینی ژمارەی شاسی|للتحقق من رقم الهيكل'), 12)
     text(552, 64, 'https://zebazppf.com', 14, '#b61e22', True)
     pdf.save()
@@ -116,7 +130,7 @@ def process_one(db):
             WHERE claimed_at < now()-interval '5 minutes'
             AND (email_state='sending' OR wa_state='sending')""")
         row = c.execute("""SELECT vin,model,film,coverage,installed,expires,email,whatsapp,
-            pdf_lang,delivery_key,email_state,wa_state FROM vehicles
+            pdf_lang,delivery_key,email_state,wa_state,paint_color,specifications,warranty_months FROM vehicles
             WHERE NOT archived AND (email_state='queued' OR wa_state='queued')
             ORDER BY installed FOR UPDATE SKIP LOCKED LIMIT 1""").fetchone()
         if not row:
