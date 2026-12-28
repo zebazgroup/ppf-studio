@@ -66,6 +66,7 @@ def workflow():
     record = dict(vin=vin,owner='Private',phone='567890',film='clear_ppf',
                   model='<script>',coverage='full_vehicle_ppf',installed='2024-01-01',expires='2099-01-01',
                   price='123.45',paint_color='Pearl white over burgundy')
+    finances = dict(ppf_cost='46.58', amount_received='91.27')
     def verify(lang='en'):
         return client.post('/api/verify?lang='+lang,json={'vin':record['vin']})
     assert verify().status_code == 404
@@ -77,9 +78,19 @@ def workflow():
     assert post('/save',**record,photo=(io.BytesIO(b'bad'),'bad.jpg')) == 400
     assert post('/save',**record,email='bad')==400
     assert post('/save',**record,whatsapp='bad')==400
+    assert post('/save',**record,ppf_cost='-1') == 400
+    assert post('/save',**record,amount_received='4.999') == 400
     assert client.post('/admin/certificate',data={'vin':record['vin']}).status_code==403
     with open('static/1.webp','rb') as f:
-        assert post('/save',**record,photo=(f,'a.webp'),vin_snapshot=snapshot) == 303
+        assert post('/save',**record,**finances,photo=(f,'a.webp'),vin_snapshot=snapshot) == 303
+    admin_page = client.get('/admin?lang=en')
+    assert admin_page.headers['Cache-Control'] == 'no-store'
+    for field, value in finances.items():
+        assert f'name="{field}" value="{value}"' in admin_page.text
+    visitor = app.app.test_client()
+    assert visitor.post('/admin/save', data={**record, **finances}).status_code == 401
+    assert visitor.post('/admin/delete', data={'vin':vin}).status_code == 401
+    assert all(value not in visitor.get('/admin').text for value in finances.values())
     app.init()
     assert post('/save',**record)==409
     assert client.get('/api/gallery').json==[]
@@ -100,7 +111,9 @@ def workflow():
         assert post('/save',**record,edit='1',**dest)==303
         assert post('/save',**record,edit='1',**dest)==423
         send.return_value.json.return_value={'id':'ok','messages':[{'id':'accepted'}]}
-        assert delivery.process_one(app.db)
+        with patch('delivery.certificate', wraps=delivery.certificate) as renderer:
+            assert delivery.process_one(app.db)
+            assert not ({'price', *finances} & renderer.call_args.args[0].keys())
         assert send.call_args.kwargs['json']['to']==['demo@example.com']
         resend_email = send.call_args.kwargs['json']
         assert '١٠ ساڵ' in resend_email['text'] and 'lang="ckb"' in resend_email['html']
@@ -116,10 +129,15 @@ def workflow():
             send.side_effect=TimeoutError()
             assert delivery.process_one(app.db) and delivery.process_one(app.db)
             assert 'Unconfirmed' in client.get('/admin?lang=en').text
-            doc=client.post('/admin/certificate',data={'csrf':token,'vin':record['vin']})
+            with patch('delivery.certificate', wraps=delivery.certificate) as renderer:
+                doc = client.post('/admin/certificate', data={'csrf': token, 'vin': record['vin']})
+                assert not ({'price', *finances} & renderer.call_args.args[0].keys())
             assert doc.data.startswith(b'%PDF') and doc.headers['Cache-Control']=='no-store'
     front = dict(record, coverage='front_shield_ppf', film='matte_clear_ppf', installed='2024-02-29')
-    assert post('/save',**front,edit='1')==303
+    assert post('/save',**front,edit='1',amount_received='101.23')==303
+    page = client.get('/admin?lang=en').text
+    assert 'name="ppf_cost" value="46.58"' in page
+    assert 'name="amount_received" value="101.23"' in page
     public = verify().json
     assert public['expires']=='2025-02-28' and public['warranty_term']=='1 year'
     assert public['film']=='Matte clear PPF' and public['coverage']=='Front shield only'
@@ -149,6 +167,9 @@ def workflow():
     assert gallery.json[0]['photo_slots']==[1,2,3]
     for key in ['owner','phone','vin','price']:
         assert record[key] not in gallery.text + verify().text
+    assert not (finances.keys() & gallery.json[0].keys())
+    assert not (finances.keys() & public.keys())
+    assert all(value not in gallery.text + verify().text for value in ('46.58','101.23'))
     path='/photo/'+gallery.json[0]['photo_id']
     assert client.get(path).data.startswith(b'\xff\xd8')
     for slot, expected in [(2,(800,1200)),(3,(1600,533))]:
@@ -165,10 +186,23 @@ def workflow():
         assert 'Edited' in page and '$118.45' in page and '&lt;script&gt;' in page
         assert 'Pearl white over burgundy' in page and 'Engine Number of Cylinders' in page
     assert 'specifications' not in verify().json and 'specifications' not in gallery.json[0]
+    with app.db() as connection:
+        connection.execute("UPDATE vehicles SET email_state='sending',wa_state='queued' WHERE vin=%s", (vin,))
+    assert post('/delete',vin=vin) == 423
+    assert verify().status_code == 200 and client.get(path).status_code == 200
+    with app.db() as connection:
+        connection.execute("UPDATE vehicles SET email_state='queued' WHERE vin=%s", (vin,))
     assert post('/delete',vin=record['vin'])==303
+    assert post('/delete',vin=vin) == 303
+    assert post('/save',**record,edit='1') == 404
     assert verify().status_code==client.get(path).status_code==404
     assert client.get(f'{path}/3').status_code == client.get(private_path).status_code == 404
     assert '$118.45' in client.get('/admin').text
+    with app.db() as connection:
+        archived = connection.execute('SELECT archived, published, ppf_cost, amount_received, email_state, wa_state FROM vehicles WHERE vin=%s', (vin,)).fetchone()
+    assert archived['archived'] and not archived['published']
+    assert str(archived['ppf_cost']) == '46.58' and str(archived['amount_received']) == '101.23'
+    assert archived['email_state'] == archived['wa_state'] == ''
     assert post('/logout')==303
     assert post('/expense')==401
     assert post('/certificate')==401

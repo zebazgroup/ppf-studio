@@ -4,8 +4,8 @@
 {% set clients=t('Customers|کڕیارەکان|العملاء') %}
 {% set costs=t('Expenses|خەرجییەکان|المصروفات') %}
 {% set save=t('Save|پاشەکەوتکردن|حفظ') %}
-{% macro input(name,label,value='',kind='text') %}
-<label>{{t(label)}}<input required name="{{name}}" value="{{value}}" type="{{kind}}" maxlength=160
+{% macro input(name,label,value='',kind='text',required=true) %}
+<label>{{t(label)}}<input {% if required %}required {% endif %}name="{{name}}" value="{{value}}" type="{{kind}}" maxlength=160
 {% if kind=='number' %} min=0 max=9999999999.99 step=0.01{% endif %}
 {% if name=='vin' %} pattern="[a-hj-npr-zA-HJ-NPR-Z0-9]{17}" dir=ltr autocomplete=off spellcheck=false {% if value %}readonly{% endif %}{% endif %}></label>
 {% endmacro %}
@@ -58,7 +58,14 @@ placeholder="{{t('Choose a color or type your own|ڕەنگێک هەڵبژێرە 
 {{input('installed','Installation|دامەزراندن|التركيب',r.installed or today,'date')}}
 <label>{{t('Expiry|کۆتایی|الانتهاء')}}<input type=date name=expires value="{{r.expires if r else preset.expires}}"
 {% if r and r.coverage not in packages %}required{% endif %}></label>
-{{input('price','Price USD|نرخ بە دۆلار|السعر بالدولار',r.price if r else preset.price,'number')}}
+<fieldset class=vehicle-finances>
+<legend>{{t('Financial details (admin only)|زانیاریی دارایی (تەنها بۆ ئەدمین)|التفاصيل المالية (للإدارة فقط)')}}</legend>
+<div class=finance-fields>
+{{input('price','Sale price (USD)|نرخی فرۆشتن (دۆلار)|سعر البيع (دولار)',r.price if r else preset.price,'number')}}
+{{input('ppf_cost','PPF cost (USD)|تێچووی PPF (دۆلار)|تكلفة PPF (دولار)',r.ppf_cost if r and r.ppf_cost is not none else '','number',false)}}
+{{input('amount_received','Amount received (USD)|پارەی وەرگیراو (دۆلار)|المبلغ المقبوض (دولار)',r.amount_received if r and r.amount_received is not none else '','number',false)}}
+</div>
+</fieldset>
 <fieldset class=vehicle-photos data-max-bytes="{{photo_limit}}">
 <legend>{{t('Vehicle photos|وێنەکانی ئۆتۆمبێل|صور السيارة')}}</legend>
 <p>{{t('Up to 3 photos, 8 MB each.|تا ٣ وێنە، هەر وێنەیەک تا ٨ مێگابایت.|حتى ٣ صور، ٨ ميغابايت لكل صورة.')}}</p>
@@ -102,9 +109,11 @@ placeholder="{{t('Choose a color or type your own|ڕەنگێک هەڵبژێرە 
 {% for channel,status in [('Email',r.email_state),('WhatsApp',r.wa_state)] if status %}
 <br>{{channel}} · {{t({'accepted':'Accepted by provider|دابینکەر وەریگرت|قبله المزوّد','failed':'Unconfirmed · check before resending|نەسەلمێنراوە · پێش ناردنەوە بپشکنە|غير مؤكد · تحقق قبل الإعادة','queued':'Queued|لە ڕیزدایە|في الانتظار','sending':'Sending|لە ناردندایە|جارٍ الإرسال'}[status])}}
 {% endfor %}</summary>
- {% include 'certificate.html' %}
+<div class=vehicle-record-actions>
+{% include 'certificate.html' %}
+<form method=post action="/admin/delete?lang={{lang}}" data-confirm="{{t('Archive this vehicle and remove it from warranty lookup and the gallery?|ئەم ئۆتۆمبێلە ئەرشیف بکەم و لە پشکنینی گەرەنتی و گەلەری لایببەم؟|أرشفة هذه السيارة وإزالتها من التحقق من الضمان والمعرض؟')}}">{{csrf()}}<input type=hidden name=vin value="{{r.vin}}"><button class=outline {% if 'sending' in (r.email_state,r.wa_state) %}disabled{% endif %}>{{t('Archive vehicle|لابردنی تۆماری ئۆتۆمبێل|أرشفة السيارة')}}</button></form>
+</div>
 {{vehicle(r)}}
-<form method=post action="/admin/delete?lang={{lang}}" data-confirm="{{t('Remove from lookup and archive sale?|لە گەڕان لایببە و فرۆشتنەکە ئەرشیف بکە؟|إزالة من البحث وأرشفة البيع؟')}}">{{csrf()}}<input type=hidden name=vin value="{{r.vin}}"><button class=outline>{{t('Delete vehicle|سڕینەوەی ئۆتۆمبێل|حذف السيارة')}}</button></form>
 </details>{% endfor %}
 <h2 id=customers>{{clients}}</h2>
 {% for phone,group in rows|groupby('phone',case_sensitive=true) %}
