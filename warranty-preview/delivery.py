@@ -13,10 +13,15 @@ from email.utils import formatdate
 from itertools import groupby
 from pathlib import Path
 from threading import Lock
+from xml.etree import ElementTree
 
 import arabic_reshaper
 import requests
 from bidi import algorithm as bidi_order
+from reportlab.graphics import renderPDF
+from reportlab.graphics.shapes import Drawing
+from reportlab.graphics.svgpath import SvgPath
+from reportlab.lib.colors import HexColor
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import ShapedStr, TTFont, shapeStr
 from reportlab.pdfgen.canvas import Canvas
@@ -33,6 +38,10 @@ if font_data:
         raise RuntimeError('Kurdish PDF font requires HarfBuzz shaping')
     pdfmetrics.registerFont(font)
 PDF_LOCK = Lock()
+logo_svg = ElementTree.parse(Path(__file__).parent / 'static' / 'zebaz-logo.svg').getroot()
+_, _, LOGO_WIDTH, LOGO_HEIGHT = map(float, logo_svg.attrib['viewBox'].split())
+LOGO_PATH = logo_svg.find('{*}path').attrib['d']
+STAMP_COLOR = '#b61e22'
 FILENAME = 'ZEBAZ-Warranty.pdf'
 EMAIL_SUBJECT = 'ZEBAZ PPF | Warranty'
 EMAIL_BODY = {
@@ -87,6 +96,29 @@ def certificate(row):
         return render_certificate(row)
 
 
+def draw_logo(pdf, x, y, width, color):
+    scale = width / LOGO_WIDTH
+    height = LOGO_HEIGHT * scale
+    drawing = Drawing(width, height)
+    drawing.translate(0, height)
+    drawing.scale(scale, -scale)
+    drawing.add(SvgPath(LOGO_PATH, fillColor=HexColor(color), strokeColor=None))
+    renderPDF.draw(drawing, pdf, x, y)
+
+
+def draw_stamp(pdf):
+    pdf.saveState()
+    pdf.translate(297.5, 64)
+    pdf.rotate(-9)
+    pdf.setStrokeColor(STAMP_COLOR)
+    pdf.setLineWidth(1.3)
+    pdf.roundRect(-69, -20, 138, 40, 5, stroke=1, fill=0)
+    pdf.setLineWidth(0.45)
+    pdf.roundRect(-66, -17, 132, 34, 4, stroke=1, fill=0)
+    draw_logo(pdf, -57, -11, 114, STAMP_COLOR)
+    pdf.restoreState()
+
+
 def render_certificate(row):
     output = io.BytesIO()
     pdf = Canvas(output, pagesize=(595, 842))
@@ -128,7 +160,7 @@ def render_certificate(row):
         pdf.rect(0, 690, 595, 152, stroke=0, fill=1)
         pdf.setFillColor('#e73430')
         pdf.rect(0, 686, 595, 4, stroke=0, fill=1)
-        text(42, 780, 'Z E B A Z   /   P P F', 18, '#ffffff')
+        draw_logo(pdf, 42, 764, 185, '#ffffff')
         text(552, 780, 'zebazppf.com', 12, '#eeeeee', True)
         text(42, 721, label('Warranty certificate|بڕوانامەی گەرەنتی|شهادة الضمان'), 28, '#ffffff')
 
@@ -153,7 +185,7 @@ def render_certificate(row):
             if sum(width for _, width in layout(lines[-1]+ch, 14)) > 505:
                 lines.append('')
             lines[-1] += ch
-        if y - 19 * len(lines) < 95:
+        if y - 19 * len(lines) < 110:
             pdf.showPage()
             heading()
             y = 645
@@ -164,8 +196,9 @@ def render_certificate(row):
         pdf.setStrokeColor('#d8dce1')
         pdf.line(42, y-13, 552, y-13)
         y -= 38
+    draw_stamp(pdf)
     text(42, 64, label('Verify your VIN at|بۆ پشکنینی ژمارەی شاسی|للتحقق من رقم الهيكل'), 12)
-    text(552, 64, 'https://zebazppf.com', 14, '#b61e22', True)
+    text(552, 64, 'https://zebazppf.com', 14, STAMP_COLOR, True)
     pdf.save()
     return output.getvalue()
 
