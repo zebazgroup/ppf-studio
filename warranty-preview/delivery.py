@@ -2,6 +2,7 @@
 import base64
 import io
 import logging
+import lzma
 import os
 import smtplib
 import ssl
@@ -9,17 +10,29 @@ import time
 from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate
+from itertools import groupby
 from pathlib import Path
+from threading import Lock
 
 import arabic_reshaper
 import requests
-from bidi.algorithm import get_display
+from bidi import algorithm as bidi_order
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import ShapedStr, TTFont, shapeStr
 from reportlab.pdfgen.canvas import Canvas
 from warranty_terms import customer_details
 
 pdfmetrics.registerFont(TTFont('Vazir', str(Path(__file__).with_name('Vazirmatn.ttf'))))
+KURDISH_PDF_FONT = None
+# The warranty service supplies the NRT Regular font as a runtime asset.
+font_data = os.environ.get('WARRANTY_NRT_FONT_XZ_B64')
+if font_data:
+    KURDISH_PDF_FONT = 'WarrantyNRT'
+    font = TTFont(KURDISH_PDF_FONT, io.BytesIO(lzma.decompress(base64.b64decode(font_data, validate=True))))
+    if not font.shapable:
+        raise RuntimeError('Kurdish PDF font requires HarfBuzz shaping')
+    pdfmetrics.registerFont(font)
+PDF_LOCK = Lock()
 FILENAME = 'ZEBAZ-Warranty.pdf'
 EMAIL_SUBJECT = 'ZEBAZ PPF | Warranty'
 EMAIL_BODY = {
@@ -43,25 +56,72 @@ def configured(channel):
         os.getenv(key, '').strip() for key in SETTINGS[channel])
 
 
+def kurdish_text_runs(value, font_name, size):
+    """Shape logical text runs after resolving their visual order."""
+    layout = bidi_order.get_empty_storage()
+    layout['base_level'] = bidi_order.get_base_level(value)
+    bidi_order.get_embedding_levels(value, layout)
+    bidi_order.explicit_embed_and_overrides(layout)
+    bidi_order.resolve_weak_types(layout)
+    bidi_order.resolve_neutral_types(layout, debug=False)
+    bidi_order.resolve_implicit_levels(layout, debug=False)
+    bidi_order.reorder_resolved_levels(layout, debug=False)
+    for level, group in groupby(layout['chars'], key=lambda entry: entry['level']):
+        chars = list(group)
+        if level % 2 and any(entry['orig'] in ('AL', 'R') for entry in chars):
+            logical = ''.join(entry['ch'] for entry in reversed(chars))
+            visual = shapeStr(logical, font_name, size, force=True)
+        elif level % 2:
+            visual = ''.join(bidi_order.MIRRORED.get(entry['ch'], entry['ch']) for entry in chars)
+        else:
+            # Numeric runs are LTR even when the digits belong to the Arabic script.
+            visual = ''.join(entry['ch'] for entry in chars)
+        width = (sum(item.x_advance for item in visual.__shapeData__) * size / 1000
+                 if isinstance(visual, ShapedStr) else pdfmetrics.stringWidth(visual, font_name, size))
+        yield visual, width
+
+
 def certificate(row):
+    # HarfBuzz adds shaped glyphs to the shared ReportLab font during rendering.
+    with PDF_LOCK:
+        return render_certificate(row)
+
+
+def render_certificate(row):
     output = io.BytesIO()
     pdf = Canvas(output, pagesize=(595, 842))
     pdf.setTitle('ZEBAZ PPF Warranty')
     pdf.setAuthor('ZEBAZ PPF')
-    locale = {'en': 0, 'ckb': 1, 'ar': 2}[row['pdf_lang']]
-    row = {**row, **customer_details(row, row['pdf_lang'])}
+    language = row['pdf_lang']
+    locale = {'en': 0, 'ckb': 1, 'ar': 2}[language]
+    kurdish_font = KURDISH_PDF_FONT if language == 'ckb' else None
+    font_name = kurdish_font or 'Vazir'
+    row = {**row, **customer_details(row, language)}
 
     def label(words):
         return words.split('|')[locale]
 
-    def shape(value):
-        return get_display(arabic_reshaper.reshape(str(value)))
+    def layout(value, size):
+        if kurdish_font:
+            return list(kurdish_text_runs(value, kurdish_font, size))
+        visual = bidi_order.get_display(arabic_reshaper.reshape(value))
+        return [(visual, pdfmetrics.stringWidth(visual, font_name, size))]
 
     def text(x, y, value, size=13, color='#171b22', right=False):
-        pdf.setFont('Vazir', size)
+        value = str(value)
+        runs = layout(value, size)
+        if right:
+            x -= sum(width for _, width in runs)
+        pdf.setFont(font_name, size)
         pdf.setFillColor(color)
-        draw = pdf.drawRightString if right else pdf.drawString
-        draw(x, y, shape(value))
+        if kurdish_font:
+            # Preserve logical text for readers that use PDF ActualText.
+            pdf.addLiteral(f'/Span <</ActualText <FEFF{value.encode("utf-16-be").hex()}>>> BDC')
+        for visual, width in runs:
+            pdf.drawString(x, y, visual)
+            x += width
+        if kurdish_font:
+            pdf.addLiteral('EMC')
 
     def heading():
         pdf.setFillColor('#11151a')
@@ -90,7 +150,7 @@ def certificate(row):
             continue
         lines = ['']
         for ch in ' '.join(str(row[key]).split()):
-            if pdfmetrics.stringWidth(shape(lines[-1]+ch), 'Vazir', 14) > 505:
+            if sum(width for _, width in layout(lines[-1]+ch, 14)) > 505:
                 lines.append('')
             lines[-1] += ch
         if y - 19 * len(lines) < 95:

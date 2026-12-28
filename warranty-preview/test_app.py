@@ -12,6 +12,7 @@ import app
 
 def test_workflow():
     check_private_email_delivery()
+    check_kurdish_pdf_text()
     url = os.environ['TEST_DATABASE_URL']
     schema = 'test_' + secrets.token_hex(8)
     with psycopg.connect(url, autocommit=True) as connection:
@@ -149,6 +150,20 @@ def workflow():
     assert events.count('certificate_download') == 3
     assert events.count('email_queued') == events.count('whatsapp_queued') == 4
     assert events[-3:] == ['customer_updated', 'expense_recorded', 'vehicle_archived']
+
+
+def check_kurdish_pdf_text():
+    import delivery
+
+    font_name = delivery.KURDISH_PDF_FONT or 'Vazir'
+    for text, left_to_right in (
+        ('١٠ ساڵ', '١٠'),
+        ('ڕەشی مات ٢٠٢٦', '٢٠٢٦'),
+        ('Toyota 79 (ڕەنگی سپی)', 'Toyota 79'),
+    ):
+        runs = list(delivery.kurdish_text_runs(text, font_name, 14))
+        assert left_to_right in ''.join(visual for visual, _ in runs)
+        assert all(width > 0 for _, width in runs)
 
 
 def check_private_email_delivery():
