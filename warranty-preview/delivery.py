@@ -138,7 +138,7 @@ def render_certificate(row):
         ('model_year', 'Model year|ساڵی مۆدێل|سنة الموديل'),
         ('paint_color', 'Paint color|ڕەنگی ئۆتۆمبێل|لون السيارة'),
         ('vin', 'VIN|ژمارەی شاسی|رقم الهيكل'),
-        ('film', 'Protection film|فیلمی پاراستن|فيلم الحماية'),
+        ('film', 'Protection film|PPF|فيلم الحماية'),
         ('coverage', 'Coverage|داپۆشین|التغطية'),
         ('warranty_term', 'Warranty term|ماوەی گەرەنتی|مدة الضمان'),
         ('installed', 'Installation date|بەرواری دامەزراندن|تاريخ التركيب'),
