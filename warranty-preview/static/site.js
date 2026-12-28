@@ -65,10 +65,30 @@ if($('#lookup')){
     for(const row of rows){
       const card=append($('#cars'),'article','')
       if(row.has_photo){
+        const slots = row.photo_slots || [1]
         const img=append(card,'img','')
+        img.className='fit-vehicle-photo'
         img.alt=row.model
         img.loading='lazy'
-        img.src='/photo/'+row.photo_id
+        const photoUrl = slot => `/photo/${row.photo_id}${slot === 1 ? '' : `/${slot}`}`
+        img.src=photoUrl(slots[0])
+        if(slots.length > 1){
+          const picker = append(card,'div','')
+          picker.className = 'vehicle-photo-picker'
+          picker.setAttribute('role','group')
+          picker.setAttribute('aria-label',t('Vehicle photos|وێنەکانی ئۆتۆمبێل|صور السيارة'))
+          const buttons = slots.map((slot, index) => {
+            const button = append(picker,'button',String(index + 1))
+            button.type = 'button'
+            button.setAttribute('aria-label',`${t('Photo|وێنە|الصورة')} ${index + 1}`)
+            button.setAttribute('aria-pressed',String(index === 0))
+            button.onclick=()=>{
+              img.src=photoUrl(slot)
+              for(const choice of buttons) choice.setAttribute('aria-pressed',String(choice === button))
+            }
+            return button
+          })
+        }
       }
       append(card,'h3',row.model)
       append(card,'bdi','VIN •••• '+row.last4)
@@ -328,6 +348,27 @@ function setupVinSpecs(form) {
 }
 
 document.querySelectorAll('[data-vin-lookup]').forEach(setupVinSpecs)
+
+document.querySelectorAll('.vehicle-photo-slot').forEach(slot => {
+  const input = slot.querySelector('input')
+  const preview = slot.querySelector('img')
+  const original = preview.getAttribute('src')
+  const maxBytes = Number(slot.closest('.vehicle-photos').dataset.maxBytes)
+  let objectUrl
+  input.addEventListener('change', () => {
+    if(objectUrl) URL.revokeObjectURL(objectUrl)
+    objectUrl = undefined
+    const file = input.files[0]
+    const tooLarge = file && file.size > maxBytes
+    input.setCustomValidity(tooLarge ? t('Use a photo up to 8 MB.|وێنەیەک تا ٨ مێگابایت هەڵبژێرە.|اختر صورة لا تتجاوز ٨ ميغابايت.') : '')
+    if(file && !tooLarge) objectUrl = URL.createObjectURL(file)
+    const source = objectUrl || original
+    preview.hidden = !source
+    if(source) preview.src = source
+    else preview.removeAttribute('src')
+    if(tooLarge) input.reportValidity()
+  })
+})
 
 document.querySelectorAll('[data-warranty-form]').forEach(form => {
   const {coverage, installed, expires} = form.elements

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import psycopg
 import requests
+from PIL import Image
 from werkzeug.security import generate_password_hash
 import app
 
@@ -82,6 +83,10 @@ def workflow():
     app.init()
     assert post('/save',**record)==409
     assert client.get('/api/gallery').json==[]
+    private_path = '/admin/vehicle-photo/'+app.photo_key(vin)+'/1'
+    assert client.get(private_path).mimetype == 'image/jpeg'
+    assert app.app.test_client().get(private_path).status_code == 401
+    assert client.get('/photo/'+app.photo_key(vin)+'/1').status_code == 404
     public = verify().json
     assert public['active'] and public['expires']=='2034-01-01'
     assert public['coverage']=='Full vehicle' and public['film']=='Clear PPF' and public['warranty_term']=='10 years'
@@ -119,16 +124,39 @@ def workflow():
     assert public['expires']=='2025-02-28' and public['warranty_term']=='1 year'
     assert public['film']=='Matte clear PPF' and public['coverage']=='Front shield only'
     front_kit = dict(record, coverage='bonnet_fenders_bumper_ppf', film='matte_black_ppf', installed='2001-04-13')
-    assert post('/save',**front_kit,edit='1',published='on')==303
+    def upload(size, orientation=1, minimum_size=0):
+        stream = io.BytesIO()
+        exif = Image.Exif()
+        exif[274] = orientation
+        Image.new('RGB', size, '#e73430').save(stream, 'JPEG', exif=exif)
+        if stream.tell() < minimum_size:
+            stream.write(bytes(minimum_size - stream.tell()))
+        stream.seek(0)
+        return stream, 'vehicle.jpg'
+
+    assert post('/save',**front_kit,edit='1',photo_2=upload((300,400)),
+                photo_3=(io.BytesIO(b'bad'),'bad.jpg')) == 400
+    assert post('/save',**front_kit,edit='1',photo_2=upload((300,400), minimum_size=8388609)) == 413
+    assert client.get('/admin/vehicle-photo/'+app.photo_key(vin)+'/2').status_code == 404
+    assert post('/save',**front_kit,edit='1',published='on',
+                photo_2=upload((2400,1600), orientation=6, minimum_size=4500000),
+                photo_3=upload((1920,640), minimum_size=4500000)) == 303
     public = verify().json
     assert not public['active'] and public['expires']=='2011-04-13' and public['warranty_term']=='10 years'
     assert public['coverage']=='Bonnet, fenders and bumper' and public['film']=='Matte black PPF'
     gallery=client.get('/api/gallery')
     assert gallery.json[0]['last4']=='3456'
+    assert gallery.json[0]['photo_slots']==[1,2,3]
     for key in ['owner','phone','vin','price']:
         assert record[key] not in gallery.text + verify().text
     path='/photo/'+gallery.json[0]['photo_id']
     assert client.get(path).data.startswith(b'\xff\xd8')
+    for slot, expected in [(2,(800,1200)),(3,(1600,533))]:
+        image = client.get(f'{path}/{slot}')
+        assert image.status_code == 200 and image.mimetype == 'image/jpeg'
+        with Image.open(io.BytesIO(image.data)) as fitted:
+            assert fitted.size == expected and not fitted.getexif()
+    assert client.get(f'{path}/4').status_code == 404
     assert post('/customer',old_owner='Private',old_phone='567890',owner='Edited',phone='123')==303
     assert post('/expense',amount='-5',description='test',day='2025-01-01')==400
     assert post('/expense',amount='5',description='test',day='2025-01-01')==303
@@ -139,6 +167,7 @@ def workflow():
     assert 'specifications' not in verify().json and 'specifications' not in gallery.json[0]
     assert post('/delete',vin=record['vin'])==303
     assert verify().status_code==client.get(path).status_code==404
+    assert client.get(f'{path}/3').status_code == client.get(private_path).status_code == 404
     assert '$118.45' in client.get('/admin').text
     assert post('/logout')==303
     assert post('/expense')==401

@@ -24,7 +24,10 @@ from werkzeug.security import check_password_hash
 app = Flask(__name__)
 session_secret = os.environ.get('SESSION_SECRET')
 app.secret_key = session_secret or os.urandom(32)
-app.config.update(MAX_CONTENT_LENGTH=8*1024*1024, SESSION_COOKIE_SECURE=True,
+PHOTO_LIMIT = 8 * 1024 * 1024
+PHOTO_FIELDS = ('photo', 'photo_2', 'photo_3')
+PHOTO_FLAGS = ', '.join(f'{field} IS NOT NULL AS has_{field}' for field in PHOTO_FIELDS)
+app.config.update(MAX_CONTENT_LENGTH=PHOTO_LIMIT, SESSION_COOKIE_SECURE=True,
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                   PERMANENT_SESSION_LIFETIME=datetime.timedelta(minutes=30))
 VIN = re.compile('[A-HJ-NPR-Z0-9]{17}')
@@ -50,6 +53,8 @@ def init():
         ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS published boolean NOT NULL DEFAULT false;
         ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
         ALTER TABLE vehicles
+            ADD COLUMN IF NOT EXISTS photo_2 bytea,
+            ADD COLUMN IF NOT EXISTS photo_3 bytea,
             ADD COLUMN IF NOT EXISTS paint_color text NOT NULL DEFAULT '',
             ADD COLUMN IF NOT EXISTS specifications jsonb NOT NULL DEFAULT '[]'::jsonb,
             ADD COLUMN IF NOT EXISTS warranty_months smallint,
@@ -80,7 +85,7 @@ def audit(connection, event):
 @app.after_request
 def headers(response):
     response.headers.update({
-        'Content-Security-Policy': "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         'Referrer-Policy': 'no-referrer',
         'X-Content-Type-Options': 'nosniff',
         'Strict-Transport-Security': 'max-age=31536000'
@@ -130,11 +135,17 @@ def health():
 @app.get('/api/gallery')
 def gallery():
     with db() as c:
-        rows = c.execute("""SELECT model,right(vin,4) AS last4,photo IS NOT NULL AS has_photo,vin
+        rows = c.execute(f"""SELECT model,right(vin,4) AS last4,{PHOTO_FLAGS},vin
             FROM vehicles WHERE published AND NOT archived ORDER BY installed DESC LIMIT 100""").fetchall()
     for row in rows:
         row['photo_id'] = photo_key(row.pop('vin'))
+        row['photo_slots'] = photo_slots(row)
+        row['has_photo'] = bool(row['photo_slots'])
     return jsonify(rows)
+
+
+def photo_slots(row):
+    return [slot for slot, field in enumerate(PHOTO_FIELDS, 1) if row.pop(f'has_{field}')]
 
 
 def photo_key(vin):
@@ -142,16 +153,38 @@ def photo_key(vin):
                        vin.encode(), 'sha256').hex()
 
 
-@app.get('/photo/<key>')
-def photo(key):
+def vehicle_photo(key, slot, *, published):
+    if not re.fullmatch('[0-9a-f]{64}', key):
+        abort(404)
+    if slot is None:
+        column = 'coalesce(photo, photo_2, photo_3)'
+    elif 1 <= slot <= len(PHOTO_FIELDS):
+        column = PHOTO_FIELDS[slot - 1]
+    else:
+        abort(404)
+    visibility = 'published AND NOT archived' if published else 'NOT archived'
     with db() as c:
-        for row in c.execute('SELECT vin FROM vehicles WHERE published AND NOT archived'):
-            if photo_key(row['vin']) == key:
-                result = c.execute('SELECT photo FROM vehicles WHERE vin=%s AND published AND NOT archived',
+        for row in c.execute(f'SELECT vin FROM vehicles WHERE {visibility}'):
+            if hmac.compare_digest(photo_key(row['vin']), key):
+                result = c.execute(f'SELECT {column} AS image FROM vehicles WHERE vin=%s AND {visibility}',
                                    (row['vin'],)).fetchone()
-                if result and result['photo']:
-                    return send_file(io.BytesIO(result['photo']), mimetype='image/jpeg')
+                if result and result['image']:
+                    return send_file(io.BytesIO(result['image']), mimetype='image/jpeg')
+                break
     abort(404)
+
+
+@app.get('/photo/<key>', defaults={'slot': None})
+@app.get('/photo/<key>/<int:slot>')
+def photo(key, slot):
+    return vehicle_photo(key, slot, published=True)
+
+
+@app.get('/admin/vehicle-photo/<key>/<int:slot>')
+def admin_photo(key, slot):
+    if not session.get('admin'):
+        abort(401)
+    return vehicle_photo(key, slot, published=False)
 
 
 @app.post('/api/verify')
@@ -183,6 +216,8 @@ def protect():
     if request.path.startswith('/admin') and request.method == 'POST':
         if request.path != '/admin' and not session.get('admin'):
             abort(401)
+        if request.endpoint == 'save':
+            request.max_content_length = len(PHOTO_FIELDS) * PHOTO_LIMIT + 1024 * 1024
         if not session.get('csrf') or not hmac.compare_digest(session['csrf'].encode(), request.form.get('csrf','').encode()):
             abort(403)
 
@@ -210,17 +245,22 @@ def admin():
     if not session.get('admin'):
         return render_template('login.html')
     with db() as c:
-        rows = c.execute("""SELECT vin,owner,phone,email,whatsapp,email_state,wa_state,pdf_lang,model,film,coverage,installed,expires,price,published,paint_color,specifications,
-            photo IS NOT NULL AS has_photo FROM vehicles WHERE NOT archived ORDER BY installed DESC""").fetchall()
+        rows = c.execute(f"""SELECT vin,owner,phone,email,whatsapp,email_state,wa_state,pdf_lang,model,film,coverage,installed,expires,price,published,paint_color,specifications,
+            {PHOTO_FLAGS} FROM vehicles WHERE NOT archived ORDER BY installed DESC""").fetchall()
         expenses = c.execute('SELECT * FROM expenses ORDER BY day DESC,id DESC').fetchall()
         revenue = c.execute('SELECT coalesce(sum(price),0) AS total FROM vehicles').fetchone()['total']
         preset = c.execute('SELECT film,coverage,price FROM warranty_defaults WHERE singleton').fetchone()
     today = datetime.date.today()
+    for row in rows:
+        row['photo_slots'] = photo_slots(row)
+        if row['photo_slots']:
+            row['photo_id'] = photo_key(row['vin'])
     if preset:
         preset['expires'] = add_months(today, warranty_terms.PACKAGES[preset['coverage']][1])
     return render_template('admin.html', rows=rows, expenses=expenses, revenue=revenue, configured=delivery.configured,
                            saved=session.pop("saved",None), preset=preset or {}, today=today,
                            films=warranty_terms.FILMS, packages=warranty_terms.PACKAGES,
+                           photo_fields=PHOTO_FIELDS, photo_limit=PHOTO_LIMIT,
                            cost=sum(e['amount'] for e in expenses))
 
 
@@ -335,6 +375,29 @@ def delivery_fields():
     return (email,wa,lang,secrets.token_hex(16),status('email',email),status('whatsapp',wa))
 
 
+def uploaded_photo(name):
+    files = [file for file in request.files.getlist(name) if file.filename]
+    if not files:
+        return None
+    if len(files) != 1:
+        abort(400)
+    stream = files[0].stream
+    if stream.seek(0, io.SEEK_END) > PHOTO_LIMIT:
+        abort(413)
+    stream.seek(0)
+    try:
+        with Image.open(stream, formats=['JPEG', 'PNG', 'WEBP']) as image:
+            if image.width * image.height > 24000000:
+                abort(400)
+            ImageOps.exif_transpose(image, in_place=True)
+            image.thumbnail((1600, 1200))
+            output = io.BytesIO()
+            image.convert('RGB').save(output, 'JPEG', quality=88)
+            return output.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        abort(400)
+
+
 @app.post('/admin/save')
 def save():
     vin = field('vin').upper()
@@ -345,19 +408,7 @@ def save():
     editing = bool(request.form.get('edit'))
     color = None if editing and not request.form.get('paint_color','').strip() else field('paint_color', 80)
     specs = saved_specs(vin)
-    image = request.files.get('photo')
-    data = None
-    if image and image.filename:
-        try:
-            with Image.open(image.stream, formats=['JPEG','PNG','WEBP']) as im:
-                if im.width * im.height > 24000000:
-                    abort(400)
-                im.thumbnail((1600,1200))
-                out = io.BytesIO()
-                ImageOps.exif_transpose(im).convert('RGB').save(out,'JPEG',quality=88)
-                data = out.getvalue()
-        except (OSError, ValueError, Image.DecompressionBombError):
-            abort(400)
+    photos = tuple(uploaded_photo(name) for name in PHOTO_FIELDS)
     destinations = delivery_fields()
     with db() as c:
         previous = None
@@ -383,16 +434,17 @@ def save():
         else:
             abort(400)
         values = (field('owner'),field('phone'),field('model'),film,coverage,
-                  installed, expires, money('price'), 'published' in request.form, data, term)
+                  installed, expires, money('price'), 'published' in request.form, *photos, term)
         if editing:
             if not c.execute("""UPDATE vehicles SET owner=%s,phone=%s,model=%s,film=%s,coverage=%s,
                 installed=%s,expires=%s,price=%s,published=%s,photo=coalesce(%s,photo),
+                photo_2=coalesce(%s,photo_2),photo_3=coalesce(%s,photo_3),
                 warranty_months=%s,paint_color=coalesce(%s,paint_color),specifications=coalesce(%s,specifications)
                 WHERE vin=%s AND NOT archived""", values+(color,specs,vin)).rowcount:
                 abort(404)
         elif not c.execute("""INSERT INTO vehicles(owner,phone,model,film,coverage,installed,
-            expires,price,published,photo,warranty_months,paint_color,specifications,vin)
-            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,coalesce(%s,'[]'::jsonb),%s)
+            expires,price,published,photo,photo_2,photo_3,warranty_months,paint_color,specifications,vin)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,coalesce(%s,'[]'::jsonb),%s)
             ON CONFLICT DO NOTHING""",values+(color,specs,vin)).rowcount:
             abort(409)
         c.execute("""UPDATE vehicles SET email=%s, whatsapp=%s, pdf_lang=%s,
