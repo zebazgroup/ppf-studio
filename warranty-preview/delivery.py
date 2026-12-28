@@ -25,6 +25,7 @@ from reportlab.lib.colors import HexColor
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import ShapedStr, TTFont, shapeStr
 from reportlab.pdfgen.canvas import Canvas
+import warranty_email
 from warranty_terms import customer_details
 
 pdfmetrics.registerFont(TTFont('Vazir', str(Path(__file__).with_name('Vazirmatn.ttf'))))
@@ -43,12 +44,6 @@ _, _, LOGO_WIDTH, LOGO_HEIGHT = map(float, logo_svg.attrib['viewBox'].split())
 LOGO_PATH = logo_svg.find('{*}path').attrib['d']
 STAMP_COLOR = '#b61e22'
 FILENAME = 'ZEBAZ-Warranty.pdf'
-EMAIL_SUBJECT = 'ZEBAZ PPF | Warranty'
-EMAIL_BODY = {
-    'en': 'Your warranty certificate is attached.',
-    'ckb': 'بڕوانامەی گەرەنتییەکەت هاوپێچ کراوە.',
-    'ar': 'شهادة الضمان مرفقة.',
-}
 PRIVATE_EMAIL_SETTINGS = ('PRIVATE_EMAIL_USER', 'PRIVATE_EMAIL_APP_PASSWORD')
 SETTINGS = {
     'email': ('RESEND_API_KEY', 'WARRANTY_FROM'),
@@ -208,10 +203,14 @@ def submit_private_email(row, pdf):
     message = EmailMessage()
     message['From'] = sender
     message['To'] = Address(addr_spec=row['email'])
-    message['Subject'] = EMAIL_SUBJECT
+    subject, plain, formatted = warranty_email.content(row)
+    message['Subject'] = subject
     message['Date'] = formatdate(usegmt=True)
     message['Message-ID'] = f"<{row['delivery_key']}@{sender.domain}>"
-    message.set_content(EMAIL_BODY[row['pdf_lang']])
+    message.set_content(plain)
+    message.add_alternative(formatted, subtype='html')
+    message.get_body(('html',)).add_related(warranty_email.LOGO, maintype='image', subtype='png',
+                                            cid=f'<{warranty_email.LOGO_CID}>', disposition='inline')
     message.add_attachment(pdf, maintype='application', subtype='pdf', filename=FILENAME)
 
     smtp = smtplib.SMTP_SSL('mail.privateemail.com', 465, timeout=15,
@@ -228,12 +227,17 @@ def submit(channel, row, pdf):
     if channel == 'email':
         if private_email_configured():
             return submit_private_email(row, pdf)
+        subject, plain, formatted = warranty_email.content(row)
         response = requests.post('https://api.resend.com/emails', timeout=15,
             headers={'Authorization': 'Bearer '+os.environ['RESEND_API_KEY'],
                      'Idempotency-Key': row['delivery_key']},
             json={'from': os.environ['WARRANTY_FROM'], 'to': [row['email']],
-                  'subject': EMAIL_SUBJECT, 'text': EMAIL_BODY[row['pdf_lang']],
-                  'attachments':[{'filename':FILENAME,'content':base64.b64encode(pdf).decode()}]})
+                  'subject': subject, 'text': plain, 'html': formatted,
+                  'attachments':[
+                      {'filename':FILENAME,'content':base64.b64encode(pdf).decode()},
+                      {'filename':'ZEBAZ.png','content':base64.b64encode(warranty_email.LOGO).decode(),
+                       'content_type':'image/png','content_id':warranty_email.LOGO_CID},
+                  ]})
         response.raise_for_status()
         return bool(response.json()['id'])
     base = 'https://graph.facebook.com/v23.0/' + os.environ['WA_PHONE_ID']

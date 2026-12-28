@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="{{ language }}" dir="{{ direction }}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;background:#f2f3f5;color:#191d24;font-family:Arial,Tahoma,sans-serif">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2f3f5">
+    <tr><td align="center" style="padding:24px 12px">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff">
+        <tr><td align="center" style="background:#11151a;padding:27px 20px;border-bottom:4px solid #e73430;color:#ffffff;font-weight:bold">
+          <img src="cid:{{ logo_cid }}" width="196" height="33" alt="ZEBAZ PPF" style="display:block;width:196px;height:33px;color:#ffffff">
+        </td></tr>
+        <tr><td dir="{{ direction }}" style="padding:28px 22px;text-align:{{ 'left' if direction == 'ltr' else 'right' }}">
+          <h1 style="margin:0 0 18px;font-size:24px;line-height:1.4;color:#11151a">{{ copy.heading }}</h1>
+          {% for paragraph in paragraphs %}
+          <p style="margin:0 0 14px;font-size:16px;line-height:1.65">{{ paragraph }}</p>
+          {% endfor %}
+          <p style="margin:22px 0 0"><a href="{{ url }}" style="display:inline-block;padding:10px 16px;background:#b61e22;color:#ffffff;text-decoration:none;border-radius:4px;font-size:15px;font-weight:bold">{{ copy.verify }}</a></p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
