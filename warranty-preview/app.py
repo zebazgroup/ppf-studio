@@ -55,6 +55,8 @@ def init():
         ALTER TABLE vehicles
             ADD COLUMN IF NOT EXISTS photo_2 bytea,
             ADD COLUMN IF NOT EXISTS photo_3 bytea,
+            ADD COLUMN IF NOT EXISTS ppf_cost numeric(12,2) CHECK (ppf_cost>=0),
+            ADD COLUMN IF NOT EXISTS amount_received numeric(12,2) CHECK (amount_received>=0),
             ADD COLUMN IF NOT EXISTS paint_color text NOT NULL DEFAULT '',
             ADD COLUMN IF NOT EXISTS specifications jsonb NOT NULL DEFAULT '[]'::jsonb,
             ADD COLUMN IF NOT EXISTS warranty_months smallint,
@@ -245,8 +247,9 @@ def admin():
     if not session.get('admin'):
         return render_template('login.html')
     with db() as c:
-        rows = c.execute(f"""SELECT vin,owner,phone,email,whatsapp,email_state,wa_state,pdf_lang,model,film,coverage,installed,expires,price,published,paint_color,specifications,
-            {PHOTO_FLAGS} FROM vehicles WHERE NOT archived ORDER BY installed DESC""").fetchall()
+        rows = c.execute(f"""SELECT vin,owner,phone,email,whatsapp,email_state,wa_state,pdf_lang,model,film,coverage,
+            installed,expires,price,ppf_cost,amount_received,published,paint_color,specifications,{PHOTO_FLAGS}
+            FROM vehicles WHERE NOT archived ORDER BY installed DESC""").fetchall()
         expenses = c.execute('SELECT * FROM expenses ORDER BY day DESC,id DESC').fetchall()
         revenue = c.execute('SELECT coalesce(sum(price),0) AS total FROM vehicles').fetchone()['total']
         preset = c.execute('SELECT film,coverage,price FROM warranty_defaults WHERE singleton').fetchone()
@@ -307,6 +310,13 @@ def money(name):
     if not re.fullmatch(r'[0-9]{1,10}(\.[0-9]{1,2})?', value):
         abort(400)
     return Decimal(value)
+
+
+def optional_money(name, previous):
+    value = request.form.get(name)
+    if value is None and previous:
+        return previous[name]
+    return money(name) if value and value.strip() else None
 
 
 def date(name):
@@ -413,7 +423,7 @@ def save():
     with db() as c:
         previous = None
         if editing:
-            previous = c.execute('''SELECT email_state,wa_state,film,coverage,warranty_months
+            previous = c.execute('''SELECT email_state,wa_state,film,coverage,warranty_months,ppf_cost,amount_received
                 FROM vehicles WHERE vin=%s AND NOT archived FOR UPDATE''', (vin,)).fetchone()
             if not previous:
                 abort(404)
@@ -434,17 +444,19 @@ def save():
         else:
             abort(400)
         values = (field('owner'),field('phone'),field('model'),film,coverage,
-                  installed, expires, money('price'), 'published' in request.form, *photos, term)
+                  installed, expires, money('price'), 'published' in request.form, *photos, term,
+                  optional_money('ppf_cost', previous), optional_money('amount_received', previous))
         if editing:
             if not c.execute("""UPDATE vehicles SET owner=%s,phone=%s,model=%s,film=%s,coverage=%s,
                 installed=%s,expires=%s,price=%s,published=%s,photo=coalesce(%s,photo),
                 photo_2=coalesce(%s,photo_2),photo_3=coalesce(%s,photo_3),
-                warranty_months=%s,paint_color=coalesce(%s,paint_color),specifications=coalesce(%s,specifications)
+                warranty_months=%s,ppf_cost=%s,amount_received=%s,
+                paint_color=coalesce(%s,paint_color),specifications=coalesce(%s,specifications)
                 WHERE vin=%s AND NOT archived""", values+(color,specs,vin)).rowcount:
                 abort(404)
         elif not c.execute("""INSERT INTO vehicles(owner,phone,model,film,coverage,installed,
-            expires,price,published,photo,photo_2,photo_3,warranty_months,paint_color,specifications,vin)
-            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,coalesce(%s,'[]'::jsonb),%s)
+            expires,price,published,photo,photo_2,photo_3,warranty_months,ppf_cost,amount_received,paint_color,specifications,vin)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,coalesce(%s,'[]'::jsonb),%s)
             ON CONFLICT DO NOTHING""",values+(color,specs,vin)).rowcount:
             abort(409)
         c.execute("""UPDATE vehicles SET email=%s, whatsapp=%s, pdf_lang=%s,
@@ -460,10 +472,21 @@ def save():
 
 @app.post('/admin/delete')
 def delete():
+    vin = field('vin').upper()
+    if not VIN.fullmatch(vin):
+        abort(400)
     with db() as c:
-        if c.execute('UPDATE vehicles SET archived=true,published=false WHERE vin=%s AND NOT archived',
-                     (field('vin'),)).rowcount:
-            audit(c, 'vehicle_archived')
+        vehicle = c.execute('''SELECT email_state,wa_state FROM vehicles
+            WHERE vin=%s AND NOT archived FOR UPDATE''', (vin,)).fetchone()
+        if not vehicle:
+            return back()
+        if 'sending' in (vehicle['email_state'], vehicle['wa_state']):
+            abort(423)
+        c.execute("""UPDATE vehicles SET archived=true,published=false,
+            email_state=CASE WHEN email_state='queued' THEN '' ELSE email_state END,
+            wa_state=CASE WHEN wa_state='queued' THEN '' ELSE wa_state END
+            WHERE vin=%s""", (vin,))
+        audit(c, 'vehicle_archived')
     return back()
 
 

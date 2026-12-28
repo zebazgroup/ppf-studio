@@ -87,9 +87,9 @@ dd{margin:0 0 12px}
 .outline{background:none;border:1px solid var(--red)}
 label input:not([type=checkbox]),#search{display:block;width:100%;background:#202429;border:1px solid var(--line);margin:6px 0 12px;padding:12px;color:white}
 .fields label{min-width:0}
-.vehicle-photos{grid-column:1/-1;min-width:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:8px}
+:is(.vehicle-photos,.vehicle-finances){grid-column:1/-1;min-width:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:8px}
 .vehicle-photos p{margin:4px 0 12px}
-.vehicle-photo-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}
+:is(.vehicle-photo-slots,.finance-fields){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}
 .vehicle-photo-slot .fit-vehicle-photo{margin-top:6px}
 .fields button{margin-bottom:12px}
 .vin-specs{grid-column:1/-1}
@@ -218,3 +218,6 @@ section h2,#faq summary,#faq p{position:relative}
 .send-options{grid-column:1/-1}
 .send-options label{display:block;padding:6px}
 .pdf-tools{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0;align-items:center}
+.vehicle-record-actions{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin:18px 0}
+.vehicle-record-actions .pdf-tools{margin:0}
+.vehicle-record-actions button:disabled{opacity:.55;cursor:not-allowed}
