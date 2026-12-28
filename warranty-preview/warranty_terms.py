@@ -12,22 +12,30 @@ PACKAGES = {
     'bonnet_fenders_bumper_ppf': ('Bonnet, fenders and bumper|بۆنێت، چەمەلاغەکان و دەعامی|غطاء المحرك والرفارف والصدام', 120),
 }
 
+TERMS = {
+    12: '1 year|١ ساڵ|سنة واحدة',
+    120: '10 years|١٠ ساڵ|١٠ سنوات',
+}
+
 
 def localize(text, lang):
     index = {'en': 0, 'ckb': 1, 'ar': 2}.get(lang, 0)
     return text.split('|')[index]
 
 
+def warranty_term(months, lang):
+    label = TERMS.get(months)
+    return localize(label, lang) if label else ''
+
+
 def customer_details(row, lang):
     coverage = PACKAGES.get(row['coverage'])
     film = FILMS.get(row['film'])
-    term = row.get('warranty_months')
     specifications = {spec['label']: spec['value'] for spec in row.get('specifications', ())}
     return {
         'film': localize(film, lang) if film else row['film'],
         'coverage': localize(coverage[0], lang) if coverage else row['coverage'],
-        'warranty_term': localize('1 year|١ ساڵ|سنة واحدة', lang) if term == 12 else (
-            localize('10 years|١٠ ساڵ|١٠ سنوات', lang) if term == 120 else ''),
+        'warranty_term': warranty_term(row.get('warranty_months'), lang),
         'model_year': specifications.get('Model Year', ''),
         'paint_color': row.get('paint_color', ''),
     }

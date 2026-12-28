@@ -97,6 +97,10 @@ def workflow():
         send.return_value.json.return_value={'id':'ok','messages':[{'id':'accepted'}]}
         assert delivery.process_one(app.db)
         assert send.call_args.kwargs['json']['to']==['demo@example.com']
+        resend_email = send.call_args.kwargs['json']
+        assert '١٠ ساڵ' in resend_email['text'] and 'lang="ckb"' in resend_email['html']
+        assert resend_email['attachments'][0]['filename'] == 'ZEBAZ-Warranty.pdf'
+        assert 'cid:' + resend_email['attachments'][1]['content_id'] in resend_email['html']
         assert delivery.process_one(app.db)
         assert send.call_args.kwargs['json']['to']=='9647501234567'
         assert send.call_count==3 and not delivery.process_one(app.db)
@@ -171,7 +175,7 @@ def check_private_email_delivery():
 
     sender = 'manager@example.com'
     recipient = 'customer@example.net'
-    row = {'delivery_key': 'warranty-test', 'email': recipient, 'pdf_lang': 'en'}
+    row = {'delivery_key': 'warranty-test', 'email': recipient, 'pdf_lang': 'en', 'warranty_months': 120}
     pdf = b'%PDF-1.4 test certificate'
     with patch.dict(os.environ, PRIVATE_EMAIL_USER=sender,
                     PRIVATE_EMAIL_APP_PASSWORD='test-only'):
@@ -187,13 +191,32 @@ def check_private_email_delivery():
             assert message['From'].addresses[0].addr_spec == sender
             assert message['To'].addresses[0].addr_spec == recipient
             assert message['Message-ID'] == '<warranty-test@example.com>'
-            assert 'Your warranty certificate is attached.' in message.get_body().get_content()
+            assert '10 years' in message.get_body(('plain',)).get_content()
+            html = message.get_body(('html',)).get_content()
+            logo, = [part for part in message.walk() if part.get_content_type() == 'image/png']
+            assert f'cid:{logo["Content-ID"].strip("<>")}' in html
+            assert logo.get_content_disposition() == 'inline'
+            assert logo.get_payload(decode=True).startswith(b'\x89PNG\r\n\x1a\n')
             attachment, = message.iter_attachments()
             assert attachment.get_filename() == 'ZEBAZ-Warranty.pdf'
             assert attachment.get_content_type() == 'application/pdf'
             assert attachment.get_payload(decode=True) == pdf
             smtp.close.assert_called_once()
             post.assert_not_called()
+
+    for language, short_term, long_term in (
+        ('en', '1 year', '10 years'),
+        ('ckb', '١ ساڵ', '١٠ ساڵ'),
+        ('ar', 'سنة واحدة', '١٠ سنوات'),
+    ):
+        row['pdf_lang'] = language
+        _, short, html = delivery.warranty_email.content(dict(row, warranty_months=12))
+        _, long, _ = delivery.warranty_email.content(row)
+        assert short_term in short and short_term in html and long_term not in short
+        assert long_term in long
+        assert f'dir="{"ltr" if language == "en" else "rtl"}"' in html
+        _, legacy, _ = delivery.warranty_email.content(dict(row, warranty_months=None))
+        assert short_term not in legacy and long_term not in legacy
 
 
 def check_vin_specs(client, token, vin):
